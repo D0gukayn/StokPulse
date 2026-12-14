@@ -1,0 +1,79 @@
+urun_id,urun_adi,kategori,alis_maliyeti,satis_fiyati,satilan_adet,mevcut_stok,yillik_talep_tahmini
+101,Tam Yağlı Süt 1L,Süt Ürünleri,28.5,24.0,75.0,12.0,1800.0
+102,Beyaz Peynir 500g,Şarküteri,85.0,110.5,60.0,25.0,720.0
+103,Ayçiçek Yağı 2L,Temel Gıda,92.0,119.6,95.0,8.0,1140.0
+104,Çay 1000g,İçecek,135.0,175.5,80.0,40.0,960.0
+105,Ekmek 200g,Unlu Mamul,8.0,6.5,600.0,15.0,7200.0
+106,Çikolatalı Gofret,Atıştırmalık,7.5,9.75,320.0,85.0,3840.0
+107,Bulaşık Deterjanı 750ml,Temizlik,48.0,41.0,45.0,5.0,540.0
+108,Yumurta 15li,Kahvaltılık,55.0,71.5,110.0,18.0,1320.0
+109,Domates 1kg,Meyve & Sebze,12.0,15.6,200.0,30.0,2400.0
+110,Salatalık 1kg,Meyve & Sebze,10.0,13.0,180.0,25.0,2160.0
+111,Elma 1kg,Meyve & Sebze,14.0,18.2,150.0,20.0,1800.0
+112,Muz 1kg,Meyve & Sebze,16.0,20.8,130.0,15.0,1560.0
+113,Patates 1kg,Meyve & Sebze,8.0,10.4,250.0,50.0,3000.0
+114,Havuç 1kg,Meyve & Sebze,9.0,11.7,220.0,40.0,2640.0
+115,Soğan 1kg,Meyve & Sebze,7.0,9.1,300.0,60.0,3600.0
+116,Kabak 1kg,Meyve & Sebze,11.0,14.3,180.0,35.0,2160.0
+117,Biber 1kg,Meyve & Sebze,13.0,16.9,160.0,30.0,1920.0
+118,Patlıcan 1kg,Meyve & Sebze,15.0,19.5,140.0,25.0,1680.0
+119,Lahana 1kg,Meyve & Sebze,6.0,7.8,200.0,40.0,2400.0
+120,Karnabahar 1kg,Meyve & Sebze,12.0,15.6,150.0,30.0,1800.0
+121,Brokoli 1kg,Meyve & Sebze,14.0,18.2,130.0,25.0,1560.0
+122,Marul 1kg,Meyve & Sebze,5.0,6.5,250.0,50.0,3000.0
+123,Kutu İçecekler 330ml,İçecek,4.0,5.2,400.0,100.0,4800.0
+124,Şişe İçecekler 500ml,İçecek,5.0,6.5,350.0,80.0,4200.0
+125,Su 1.5L,İçecek,3.0,3.9,500.0,120.0,6000.0
+126,Su 5L,İçecek,10.0,13.0,200.0,50.0,2400.0
+127,Su 10L,İçecek,18.0,23.4,150.0,30.0,1800.0
+128,Su 20L,İçecek,30.0,39.0,100.0,20.0,1200.0
+129,Meyve Suyu 250Ml,İçecek,12.0,15.6,250.0,60.0,3000.0
+130,Meyve Suyu 1L,İçecek,20.0,26.0,200.0,50.0,2400.0
+131,Cips 100g,Atıştırmalık,5.0,6.5,300.0,80.0,3600.0
+132,Çikolata 100g,Atıştırmalık,7.0,9.1,250.0,70.0,3000.0
+133,Bisküvi 200g,Atıştırmalık,6.0,7.8,280.0,90.0,3360.0
+134,Kek 250g,Atıştırmalık,8.0,10.4,220.0,60.0,2640.0
+135,Kraker 150g,Atıştırmalık,4.0,5.2,350.0,100.0,4200.0
+136,Yoğurt 1kg,Süt Ürünleri,20.0,26.0,180.0,40.0,2160.0
+137,Kaşar Peyniri 500g,Süt Ürünleri,60.0,52.0,100.0,30.0,1200.0
+138,Tereyağı 250g,Süt Ürünleri,25.0,32.5,150.0,20.0,1800.0
+139,Labne Peyniri 200g,Süt Ürünleri,15.0,19.5,200.0,25.0,2400.0
+140,Mayonez 500g,Şarküteri,18.0,23.4,120.0,15.0,1440.0
+141,Hardal 200g,Şarküteri,10.0,13.0,20.0,20.0,1800.0
+142,Ketçap 500g,Şarküteri,14.0,18.2,130.0,25.0,1560.0
+143,Salça 830g,Şarküteri,12.0,15.6,200.0,30.0,2400.0
+144,Konserve Ton Balığı 160g,Şarküteri,20.0,26.0,100.0,15.0,1200.0
+145,Konserve Mısır 400g,Şarküteri,8.0,10.4,180.0,25.0,2160.0
+146,Konserve Bezelye 400g,Şarküteri,9.0,11.7,160.0,20.0,1920.0
+147,Konserve Fasulye 400g,Şarküteri,10.0,13.0,150.0,15.0,1800.0
+148,Sucuk 250g,Şarküteri,25.0,32.5,100.0,10.0,1200.0
+149,Sosis 250g,Şarküteri,20.0,26.0,120.0,15.0,1440.0
+150,Pastırma 200g,Şarküteri,30.0,39.0,80.0,10.0,960.0
+151,Salam 200g,Şarküteri,18.0,23.4,150.0,20.0,1800.0
+152,Kavurma 250g,Şarküteri,22.0,28.6,100.0,15.0,1200.0
+153,Mercimek 1kg,Temel Gıda,10.0,13.0,200.0,30.0,2400.0
+154,Nohut 1kg,Temel Gıda,12.0,15.6,180.0,25.0,2160.0
+155,Pirinç 1kg,Temel Gıda,15.0,19.5,150.0,20.0,1800.0
+156,Un 1kg,Temel Gıda,8.0,10.4,250.0,40.0,3000.0
+157,Şeker 1kg,Temel Gıda,6.0,7.8,300.0,50.0,3600.0
+158,Tuz 1kg,Temel Gıda,4.0,5.2,400.0,60.0,4800.0
+159,Karabiber 50g,Temel Gıda,15.0,19.5,100.0,20.0,1200.0
+160,Kırmızı Biber 50g,Temel Gıda,12.0,15.6,120.0,25.0,1440.0
+161,Kimyon 50g,Temel Gıda,10.0,13.0,150.0,30.0,1800.0
+162,Defne Yaprağı 20g,Temel Gıda,5.0,6.5,200.0,40.0,2400.0
+163,Diş Fırçası,Temizlik,8.0,10.4,40.0,50.0,3600.0
+164,Diş Macunu,Temizlik,12.0,15.6,50.0,40.0,3000.0
+165,Şampuan 500ml,Temizlik,20.0,26.0,200.0,30.0,2400.0
+166,Saç Kremi 500ml,Temizlik,18.0,23.4,220.0,35.0,2640.0
+167,Vücut Losyonu 250ml,Temizlik,15.0,19.5,180.0,25.0,2160.0
+168,Deodorant 150ml,Temizlik,10.0,13.0,200.0,30.0,2400.0
+169,Tuvalet Kağıdı 32'li,Temizlik,25.0,32.5,150.0,20.0,1800.0
+170,Küçük Çöp Torbası 20'li,Temizlik,5.0,6.5,300.0,50.0,3600.0
+171,Büyük Çöp Torbası 10'lu,Temizlik,8.0,10.4,250.0,40.0,3000.0
+172,Bulaşık Süngeri,Temizlik,3.0,3.9,400.0,60.0,4800.0
+173,Bulaşık Makinesi Tableti 20'li,Temizlik,30.0,39.0,150.0,20.0,1800.0
+174,Çamaşır Deterjanı 1kg,Temizlik,25.0,21.0,200.0,30.0,2400.0
+175,Çamaşır Yumuşatıcı 1L,Temizlik,15.0,19.5,180.0,25.0,2160.0
+176,Sakız 10'lu,Atıştırmalık,4.0,5.2,300.0,80.0,3600.0
+177,Jelibon,Atıştırmalık,35.0,45.0,50.0,125.0,600.0
+178,,,,,,,
