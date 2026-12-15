@@ -380,165 +380,115 @@ async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
     return _ajan_yanitini_al(res.chat_history, "StokPulse_AI_Asistan") or "Şu an yanıt oluşturulamadı, lütfen tekrar deneyin."
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def bolgesel_harita_firmalarini_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "") -> tuple[list, tuple[float, float], str]:
+def bolgesel_firmalari_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "", ozel_firma_adi: str = "") -> tuple[list, str]:
     """
-    Çoklu OpenStreetMap Overpass sunucuları üzerinden bölgedeki %100 GERÇEK işletmeleri
-    (koordinat, adres, telefon) çeker; Metro Turizm, oto servis veya web rehberi başlıklarını tamamen engeller.
+    Google Haritalar'da görünen işletmenin veya bölgedeki firmaların telefon, e-posta,
+    açık adres ve web bilgilerini 429 hatasına takılmadan getirir.
     """
     tavily_key = _api_anahtari_al("TAVILY_API_KEY")
+    groq_key = _api_anahtari_al("GROQ_API_KEY")
 
-    merkez_lat, merkez_lon = 40.8559, 26.6303
+    if not tavily_key:
+        return [], "TAVILY_API_KEY bulunamadı."
+
+    if ozel_firma_adi and ozel_firma_adi.strip():
+        sorgular = [
+            f'"{ozel_firma_adi.strip()}" {sehir_ilce} telefon adresi iletişim',
+            f'{ozel_firma_adi.strip()} {sehir_ilce} e-posta web sitesi'
+        ]
+    else:
+        kat_ek = f"{kategori} " if kategori and kategori != "Tümü" else ""
+        sorgular = [
+            f"{sehir_ilce} {kat_ek}{firma_tipi} telefon adresi iletişim",
+            f"{sehir_ilce} {firma_tipi} şubeleri telefon adres"
+        ]
+
+    ham_sonuclar = []
+    ham_metinler = []
     try:
-        nom_url = f"https://nominatim.openstreetmap.org/search?q={urllib.parse.quote(sehir_ilce)}&format=json&limit=1"
-        req_nom = urllib.request.Request(nom_url, headers={"User-Agent": "StokPulseRetailDSS/3.0"})
-        with urllib.request.urlopen(req_nom, timeout=8) as resp:
-            nom_veri = json.loads(resp.read().decode())
-            if nom_veri:
-                merkez_lat = float(nom_veri[0]["lat"])
-                merkez_lon = float(nom_veri[0]["lon"])
-    except Exception:
-        pass
+        tavily = TavilyClient(api_key=tavily_key)
+        for q in sorgular:
+            sonuc = tavily.search(query=q, search_depth="basic", max_results=6)
+            for item in sonuc.get("results", []):
+                ham_sonuclar.append(item)
+                ham_metinler.append(
+                    f"Başlık: {item.get('title', '')}\nURL: {item.get('url', '')}\nİçerik: {item.get('content', '')[:600]}"
+                )
+    except Exception as e:
+        return [], f"Arama servisi hatası: {str(e)}"
 
-    osm_etiket_haritasi = {
-        "Süpermarket": '["shop"~"supermarket|convenience|grocery|department_store"]',
-        "Gıda Toptancısı": '["shop"~"wholesale|supermarket|food|beverages"]',
-        "Şarküteri": '["shop"~"deli|butcher|cheese|dairy|bakery|greengrocer"]',
-        "Restoran & Kafe": '["amenity"~"restaurant|cafe|fast_food"]'
-    }
-    osm_filtre = osm_etiket_haritasi.get(firma_tipi, '["shop"~"supermarket|convenience"]')
+    if not ham_metinler:
+        return [], "Bu arama için kayıt bulunamadı."
 
-    yasakli_kelimeler = [
-        "turizm", "seyahat", "otobüs", "bilet", "kargo", "oto", "servis", "tamir",
-        "lastik", "sanayi", "emlak", "avukat", "hastane", "eczane", "okul", "banka",
-        "rehber", "iletişim bilgileri", "telefon numaraları", "şubeleri", "nerede",
-        "2024", "2025", "2026", "firma rehberi", "sarı sayfalar", "haritası", "yol tarifi"
-    ]
+    # 1. Katman: Groq LLM (429 alırsa diğer modele geçer)
+    if groq_key:
+        birlesik_metin = "\n---\n".join(ham_metinler)[:7000]
+        hedef_tanim = f"özellikle '{ozel_firma_adi.strip()}' adlı işletmenin ve benzerlerinin" if ozel_firma_adi.strip() else f"'{sehir_ilce}' bölgesindeki gerçek '{firma_tipi}' işletmelerinin"
+        sistem_komutu = (
+            f"Sen bir B2B Veri Çıkarım uzmanısın. Sana verilen web arama sonuçlarından {hedef_tanim} "
+            "iletişim bilgilerini çıkar. Yalnızca metinde geçen gerçek işletmeleri yaz; bulunamayan bilgi için 'Belirtilmemiş' yaz. "
+            "Çıktıyı SADECE geçerli JSON dizisi olarak ver: "
+            "[{\"firma_adi\": \"...\", \"kategori\": \"...\", \"telefon\": \"...\", \"eposta\": \"...\", \"adres\": \"...\", \"web_veya_kaynak\": \"...\"}]"
+        )
 
-    temiz_liste = []
-    gorulen_adlar = set()
+        for model_adi in ["llama-3.1-8b-instant", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"]:
+            try:
+                payload = {
+                    "model": model_adi,
+                    "messages": [
+                        {"role": "system", "content": sistem_komutu},
+                        {"role": "user", "content": birlesik_metin}
+                    ],
+                    "temperature": 0.1,
+                    "max_tokens": 1400
+                }
+                req = urllib.request.Request(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={
+                        "Authorization": f"Bearer {groq_key}",
+                        "Content-Type": "application/json",
+                        "User-Agent": "Mozilla/5.0"
+                    }
+                )
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    yanit = json.loads(resp.read().decode())
+                    icerik = yanit["choices"][0]["message"]["content"].strip().replace("```json", "").replace("```", "").strip()
+                    eslesme = re.search(r"\[.*\]", icerik, re.DOTALL)
+                    if eslesme:
+                        firmalar = json.loads(eslesme.group(0))
+                        temiz_liste = []
+                        for f in firmalar:
+                            if isinstance(f, dict) and f.get("firma_adi"):
+                                temiz_liste.append({
+                                    "İşletme / Firma Adı": str(f.get("firma_adi", "-")).strip(),
+                                    "Tür / Kategori": str(f.get("kategori", firma_tipi)).strip(),
+                                    "Telefon": str(f.get("telefon") or "Belirtilmemiş").strip(),
+                                    "E-posta": str(f.get("eposta") or "Belirtilmemiş").strip(),
+                                    "Açık Adres": str(f.get("adres") or sehir_ilce).strip(),
+                                    "Web / Kaynak": str(f.get("web_veya_kaynak") or "-").strip()
+                                })
+                        if temiz_liste:
+                            return temiz_liste, ""
+            except Exception:
+                time.sleep(1)
+                continue
 
-    # 1. AŞAMA: Çoklu Overpass Harita Sunucularından Gerçek İşletmeleri Çek
-    overpass_sunucular = [
-        "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter",
-        "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
-    ]
-    overpass_sorgu = f"""
-    [out:json][timeout:15];
-    (
-      node{osm_filtre}(around:7000,{merkez_lat},{merkez_lon});
-      way{osm_filtre}(around:7000,{merkez_lat},{merkez_lon});
-    );
-    out center 30;
-    """
+    # 2. Katman (Yedek): Groq 429 limitine takılsa bile Tavily sonuçlarından doğrudan çıkarım yap
+    yedek_liste = []
+    for item in ham_sonuclar:
+        baslik = str(item.get("title", "")).split("-")[0].split("|")[0].strip()
+        icerik = str(item.get("content", ""))
+        url = str(item.get("url", "-"))
+        tel_bul = re.search(r"(\+90|0)?\s*\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}", icerik)
+        mail_bul = re.search(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", icerik)
+        yedek_liste.append({
+            "İşletme / Firma Adı": ozel_firma_adi.strip() if ozel_firma_adi.strip() else (baslik[:60] or firma_tipi),
+            "Tür / Kategori": firma_tipi,
+            "Telefon": tel_bul.group(0).strip() if tel_bul else "Belirtilmemiş",
+            "E-posta": mail_bul.group(0).strip() if mail_bul else "Belirtilmemiş",
+            "Açık Adres": sehir_ilce,
+            "Web / Kaynak": url
+        })
 
-    for sunucu_url in overpass_sunucular:
-        try:
-            req_ov = urllib.request.Request(
-                sunucu_url,
-                data=overpass_sorgu.encode("utf-8"),
-                headers={"User-Agent": "StokPulseRetailDSS/3.0"}
-            )
-            with urllib.request.urlopen(req_ov, timeout=14) as resp:
-                ov_veri = json.loads(resp.read().decode())
-                elements = ov_veri.get("elements", [])
-                if not elements:
-                    continue
-
-                for el in elements:
-                    tags = el.get("tags", {})
-                    ad = str(tags.get("name", "")).strip()
-                    if not ad or len(ad) < 2:
-                        continue
-                    ad_kucuk = ad.lower()
-                    if ad_kucuk in gorulen_adlar:
-                        continue
-                    if any(y in ad_kucuk for y in yasakli_kelimeler):
-                        continue
-
-                    lat = el.get("lat") or el.get("center", {}).get("lat")
-                    lon = el.get("lon") or el.get("center", {}).get("lon")
-                    if lat is None or lon is None:
-                        continue
-
-                    tel = tags.get("phone") or tags.get("contact:phone") or "Belirtilmemiş"
-                    eposta = tags.get("email") or tags.get("contact:email") or "Belirtilmemiş"
-                    web = tags.get("website") or tags.get("contact:website") or "-"
-
-                    sokak = tags.get("addr:street", "")
-                    no = tags.get("addr:housenumber", "")
-                    mahalle = tags.get("addr:suburb") or tags.get("addr:neighbourhood") or ""
-                    adres_parcalari = [p for p in [mahalle, sokak, f"No:{no}" if no else "", sehir_ilce] if p]
-                    acik_adres = ", ".join(adres_parcalari)
-
-                    gorulen_adlar.add(ad_kucuk)
-                    temiz_liste.append({
-                        "İşletme / Firma Adı": ad,
-                        "Tür / Kategori": firma_tipi,
-                        "Telefon": str(tel).strip(),
-                        "E-posta": str(eposta).strip(),
-                        "Açık Adres": acik_adres,
-                        "Web / Kaynak": str(web).strip(),
-                        "lat": float(lat),
-                        "lon": float(lon)
-                    })
-                    if len(temiz_liste) >= 15:
-                        break
-            if temiz_liste:
-                break
-        except Exception:
-            continue
-
-    # 2. AŞAMA: Haritada az sonuç varsa yalnızca sektör anahtar kelimesi doğrulamalı Tavily araması yap
-    sektor_dogrulama_kelimeleri = {
-        "Süpermarket": ["market", "migros", "şok", "bim", "a101", "carrefour", "gıda", "bakkal", "avm"],
-        "Gıda Toptancısı": ["toptan", "gıda", "pazarlama", "dağıtım", "ticaret", "bizim", "metro gross"],
-        "Şarküteri": ["şarküteri", "peynir", "mandıra", "kasap", "fırın", "unlu", "gıda"],
-        "Restoran & Kafe": ["restoran", "restaurant", "kafe", "cafe", "lokanta", "kebap", "pide", "köfte"]
-    }
-    zorunlu_kelimeler = sektor_dogrulama_kelimeleri.get(firma_tipi, ["market", "gıda"])
-
-    if tavily_key and len(temiz_liste) < 4:
-        sorgu = f'"{sehir_ilce}" {firma_tipi} adres telefon'
-        try:
-            tavily = TavilyClient(api_key=tavily_key)
-            sonuc = tavily.search(query=sorgu, search_depth="basic", max_results=6)
-            for idx, item in enumerate(sonuc.get("results", [])):
-                ham_baslik = str(item.get("title", "")).split("-")[0].split("|")[0].split(":")[0].strip()
-                icerik = str(item.get("content", ""))
-                url = str(item.get("url", "-"))
-
-                baslik_kucuk = ham_baslik.lower()
-                if not ham_baslik or len(ham_baslik) < 3 or len(ham_baslik) > 45:
-                    continue
-                if any(yasak in baslik_kucuk for yasak in yasakli_kelimeler):
-                    continue
-                # Başlıkta mutlaka ilgili sektöre ait en az bir kelime geçmesini zorunlu kıl
-                if not any(zk in baslik_kucuk for zk in zorunlu_kelimeler):
-                    continue
-                if baslik_kucuk in gorulen_adlar:
-                    continue
-
-                tel_bul = re.search(r"(\+90|0)?\s*\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}", icerik)
-                mail_bul = re.search(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", icerik)
-
-                gorulen_adlar.add(baslik_kucuk)
-                lat = merkez_lat + ((idx % 4) - 1.5) * 0.0035
-                lon = merkez_lon + (((idx // 2) % 4) - 1.5) * 0.0045
-                temiz_liste.append({
-                    "İşletme / Firma Adı": ham_baslik,
-                    "Tür / Kategori": firma_tipi,
-                    "Telefon": tel_bul.group(0).strip() if tel_bul else "Belirtilmemiş",
-                    "E-posta": mail_bul.group(0).strip() if mail_bul else "Belirtilmemiş",
-                    "Açık Adres": sehir_ilce,
-                    "Web / Kaynak": url,
-                    "lat": lat,
-                    "lon": lon
-                })
-        except Exception:
-            pass
-
-    if not temiz_liste:
-        return [], (merkez_lat, merkez_lon), f"{sehir_ilce} bölgesinde '{firma_tipi}' kaydı bulunamadı."
-
-    return temiz_liste, (merkez_lat, merkez_lon), ""
+    return yedek_liste, ""
