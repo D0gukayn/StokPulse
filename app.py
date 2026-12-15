@@ -4,7 +4,7 @@ import asyncio
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
-from agents.ekip import sistemi_calistir, firma_ile_ajan_konustur, ai_asistana_sor, bolgesel_firmalari_getir
+from agents.ekip import sistemi_calistir, firma_ile_ajan_konustur, ai_asistana_sor
 
 load_dotenv()
 
@@ -331,7 +331,7 @@ elif secilen_sayfa == "💬 AI Asistan (Canlı Sohbet)":
 # ==========================================
 elif secilen_sayfa == "📍 Google Haritalar Satış Ağı":
     st.subheader("📍 Google Haritalar Üzerinden Satış Yapılabilecek Firmalar")
-    st.markdown("Mağazanızdaki ürünleri toptan veya perakende olarak satabileceğiniz yerel market, şarküteri, restoran ve tedarikçi firmaları haritada görüntüleyin ve aşağıdan iletişim bilgilerini listeleyin.")
+    st.markdown("Mağazanızdaki ürünleri toptan veya perakende olarak satabileceğiniz yerel market, şarküteri, restoran ve tedarikçi firmaları haritada görüntüleyin.")
 
     h1, h2, h3 = st.columns([2, 2, 1])
     with h1:
@@ -350,56 +350,7 @@ elif secilen_sayfa == "📍 Google Haritalar Satış Ağı":
     harita_dis_link = f"https://www.google.com/maps/search/?api=1&query={encoded_sorgu}"
 
     st.markdown(f"**🔍 Harita Sorgusu:** `{harita_sorgusu}` — [↗️ Google Haritalar'da Tam Ekran Aç]({harita_dis_link})")
-    st.components.v1.iframe(harita_embed_url, height=450, scrolling=True)
-
-    st.divider()
-    st.subheader(f"📋 {sehir_ilce} — {firma_tipi} İletişim Bilgileri Listesi")
-    st.markdown("Haritada görüntülenen bölgedeki işletmelerin telefon, adres ve kaynak bilgilerini otomatik çıkarıp aşağıda sıralayabilirsiniz.")
-
-    if st.button("🔍 Bölgedeki İşletmelerin İletişim Bilgilerini Listele", type="primary"):
-        with st.spinner(f"{sehir_ilce} bölgesindeki {firma_tipi} işletmelerinin iletişim bilgileri taranıyor..."):
-            bulunan_firmalar = bolgesel_firmalari_getir(sehir_ilce, firma_tipi, hedef_kategori)
-            st.session_state["harita_firma_listesi"] = bulunan_firmalar
-            st.session_state["harita_son_sorgu"] = f"{sehir_ilce} ({firma_tipi})"
-
-    if "harita_firma_listesi" in st.session_state:
-        liste = st.session_state["harita_firma_listesi"]
-        if not liste:
-            st.warning("Bu kriterlere uygun işletme iletişim bilgisi bulunamadı. İlçe veya işletme türünü değiştirerek tekrar deneyebilirsiniz.")
-        else:
-            st.success(f"✅ **{st.session_state.get('harita_son_sorgu', '')}** için **{len(liste)}** işletme bulundu:")
-            firma_listesi_df = pd.DataFrame(liste)
-            st.dataframe(firma_listesi_df, use_container_width=True, hide_index=True)
-
-            col_dl, col_add = st.columns([1, 2])
-            with col_dl:
-                csv_export = firma_listesi_df.to_csv(index=False).encode("utf-8-sig")
-                st.download_button(
-                    label="📥 İletişim Listesini CSV İndir",
-                    data=csv_export,
-                    file_name=f"{sehir_ilce.replace(' ', '_')}_isletme_iletisim.csv",
-                    mime="text/csv"
-                )
-            with col_add:
-                secilen_aktarim = st.selectbox(
-                    "B2B Görüşme Listesine Aktarılacak İşletme:",
-                    firma_listesi_df["İşletme / Firma Adı"].tolist(),
-                    key="harita_aktarim_secim"
-                )
-                if st.button("➕ Seçili İşletmeyi B2B İletişim Listesine Kaydet"):
-                    secili_satir = firma_listesi_df[firma_listesi_df["İşletme / Firma Adı"] == secilen_aktarim].iloc[0]
-                    yeni_b2b = pd.DataFrame([{
-                        "Tarih": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"),
-                        "Firma Adı": secili_satir["İşletme / Firma Adı"],
-                        "Yetkili Kişi": "Satın Alma Yetkilisi",
-                        "Telefon": secili_satir["Telefon"],
-                        "E-posta": "-",
-                        "Şehir / İlçe": secili_satir["Adres / Konum"],
-                        "İlgilendiği Kategori": hedef_kategori if hedef_kategori != "Tümü" else "Genel",
-                        "Not / Talep": f"Google Haritalar ({firma_tipi}) taramasından eklendi."
-                    }])
-                    iletisim_kaydet(yeni_b2b)
-                    st.success(f"✅ **{secilen_aktarim}** B2B İletişim Listesine eklendi! '📞 İletişim Bilgileri' sayfasından ajanla konuşturabilirsiniz.")
+    st.components.v1.iframe(harita_embed_url, height=500, scrolling=True)
 
 # ==========================================
 # SAYFA 8: İLETİŞİM BİLGİLERİ
@@ -408,6 +359,7 @@ elif secilen_sayfa == "📞 İletişim Bilgileri":
     st.subheader("📞 Kurumsal İletişim & B2B İş Birliği Formu")
     st.markdown("Ürünlerimizi tedarik etmek veya mağazamızla toptan satış ortaklığı kurmak isteyen firmalar iletişim bilgilerini aşağıdan bırakabilir.")
 
+    # Mağaza İletişim Kartı
     with st.container(border=True):
         c_info1, c_info2, c_info3 = st.columns(3)
         c_info1.markdown("**📍 Merkez Konum**\nKeşan / Edirne, Türkiye")
@@ -573,9 +525,10 @@ elif secilen_sayfa == "❓ Sıkça Sorulan Sorular":
             "kategori": "B2B İş Birliği & Satış Ağı",
             "soru": "7. Toptan alım yapmak isteyen firmalar sisteme nasıl ulaşabilir?",
             "cevap": (
-                "Sol menüdeki **'📍 Google Haritalar Satış Ağı'** sayfasından bölgesel firmalar haritada görüntülenip "
-                "iletişim bilgileri listelenebilir veya **'📞 İletişim Bilgileri'** sayfasındaki **Bize Ulaşın** formu "
-                "doldurularak talep bırakılabilir. Kaydı alınan firmalar için **B2B Satış Temsilcisi Ajanı** özel toptan fiyat teklifi hazırlar."
+                "Sol menüdeki **'📍 Google Haritalar Satış Ağı'** sayfasından bölgesel firmalar incelenebilir ve "
+                "**'📞 İletişim Bilgileri'** sayfasındaki **Bize Ulaşın** formu doldurularak talep bırakılabilir. "
+                "Kaydı alınan firmalar için **B2B Satış Temsilcisi Ajanı** mevcut stok ve maliyetlerimize göre zarar "
+                "ettirmeyecek özel toptan fiyat teklifi hazırlayıp canlı görüşme yapabilir."
             )
         }
     ]
