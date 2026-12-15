@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import urllib.request
 import json
@@ -6,6 +7,7 @@ import numpy as np
 import pandas as pd
 from dotenv import load_dotenv
 from autogen import AssistantAgent, UserProxyAgent
+from tavily import TavilyClient
 
 from tools.or_analiz import zarar_eden_urunleri_bul, eoq_ve_stok_analizi, _veriyi_oku_ve_temizle
 from tools.crag_retriever import strateji_bilgisi_getir
@@ -316,7 +318,6 @@ async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
     toplam_ciro = (df["satis_fiyati"] * df["satilan_adet"]).sum()
     toplam_maliyet = (df["alis_maliyeti"] * df["satilan_adet"]).sum()
 
-    # Kullanıcının sorusunda geçen belirli bir ürün varsa o ürünün EOQ ve stok bilgisini özel olarak çek
     ozel_urun_detaylari = []
     for _, r in df.iterrows():
         urun_kelimeleri = [k.lower() for k in str(r["urun_adi"]).split() if len(k) > 2]
@@ -368,3 +369,86 @@ async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
 
     res = kullanici_proxy.initiate_chat(asistan, message=tam_soru, max_turns=1)
     return _ajan_yanitini_al(res.chat_history, "StokPulse_AI_Asistan") or "Şu an yanıt oluşturulamadı, lütfen tekrar deneyin."
+
+def bolgesel_firmalari_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "") -> list:
+    """Tavily ve Groq LLM kullanarak Google Haritalar ve yerel rehberlerdeki işletmelerin iletişim bilgilerini çıkarır."""
+    load_dotenv(override=True)
+    tavily_key = os.getenv("TAVILY_API_KEY", "").strip()
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+
+    if not tavily_key or not groq_key:
+        return []
+
+    kat_ek = f"{kategori} " if kategori and kategori != "Tümü" else ""
+    sorgu_1 = f"{sehir_ilce} {kat_ek}{firma_tipi} telefon adresi iletişim"
+    sorgu_2 = f"{sehir_ilce} {firma_tipi} rehber telefon"
+
+    ham_metinler = []
+    try:
+        tavily = TavilyClient(api_key=tavily_key)
+        for q in [sorgu_1, sorgu_2]:
+            sonuc = tavily.search(query=q, search_depth="advanced", max_results=7)
+            for item in sonuc.get("results", []):
+                baslik = item.get("title", "")
+                url = item.get("url", "")
+                icerik = item.get("content", "")
+                ham_metinler.append(f"Başlık: {baslik}\nURL: {url}\nİçerik: {icerik}")
+    except Exception:
+        return []
+
+    if not ham_metinler:
+        return []
+
+    secilen_model = aktif_groq_modelini_bul(groq_key)
+    birlesik_metin = "\n---\n".join(ham_metinler)[:12000]
+
+    sistem_komutu = (
+        "Sen bir B2B Veri Çıkarım (Data Extraction) uzmanısın. Sana verilen web arama sonuçlarından "
+        f"'{sehir_ilce}' bölgesindeki '{firma_tipi}' işletmelerini ayıkla. "
+        "Yalnızca arama sonuçlarında gerçekten adı geçen işletmeleri listele, asla uydurma bilgi yazma. "
+        "Çıktıyı SADECE geçerli bir JSON dizisi (list of objects) olarak ver, başka hiçbir açıklama yazma. "
+        "Her nesne şu anahtarlara sahip olmalı: "
+        "\"firma_adi\", \"kategori\", \"telefon\", \"adres\", \"web_veya_kaynak\""
+    )
+
+    payload = {
+        "model": secilen_model,
+        "messages": [
+            {"role": "system", "content": sistem_komutu},
+            {"role": "user", "content": f"Arama Sonuçları:\n{birlesik_metin}"}
+        ],
+        "temperature": 0.1,
+        "max_tokens": 1800
+    }
+
+    try:
+        req = urllib.request.Request(
+            "https://api.groq.com/openai/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {groq_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0"
+            }
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            yanit = json.loads(resp.read().decode())
+            icerik = yanit["choices"][0]["message"]["content"].strip()
+            eslesme = re.search(r"\[.*\]", icerik, re.DOTALL)
+            if eslesme:
+                firmalar = json.loads(eslesme.group(0))
+                temiz_liste = []
+                for f in firmalar:
+                    if isinstance(f, dict) and f.get("firma_adi"):
+                        temiz_liste.append({
+                            "İşletme / Firma Adı": str(f.get("firma_adi", "-")).strip(),
+                            "Tür / Kategori": str(f.get("kategori", firma_tipi)).strip(),
+                            "Telefon": str(f.get("telefon") or "Belirtilmemiş").strip(),
+                            "Adres / Konum": str(f.get("adres") or sehir_ilce).strip(),
+                            "Kaynak / Web": str(f.get("web_veya_kaynak") or "-").strip()
+                        })
+                return temiz_liste
+    except Exception:
+        pass
+
+    return []

@@ -4,7 +4,7 @@ import asyncio
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
-from agents.ekip import sistemi_calistir, firma_ile_ajan_konustur, ai_asistana_sor
+from agents.ekip import sistemi_calistir, firma_ile_ajan_konustur, ai_asistana_sor, bolgesel_firmalari_getir
 
 load_dotenv()
 
@@ -60,7 +60,8 @@ secilen_sayfa = st.sidebar.radio(
         "➕ Ürün Ekle & Yönet",
         "🤖 Otonom Ajan Analizi ve Satış Politikası",
         "💬 AI Asistan (Canlı Sohbet)",
-        "📍 Firma & Satış Ağı (Harita & İletişim)",
+        "📍 Google Haritalar Satış Ağı",
+        "📞 İletişim Bilgileri",
         "❓ Sıkça Sorulan Sorular",
         "ℹ️ Hakkımızda"
     ]
@@ -297,7 +298,6 @@ elif secilen_sayfa == "💬 AI Asistan (Canlı Sohbet)":
             }
         ]
 
-    # Hızlı Soru Butonları
     st.caption("⚡ Hızlı Örnek Sorular:")
     q1, q2, q3 = st.columns(3)
     secilen_hizli_soru = None
@@ -312,7 +312,6 @@ elif secilen_sayfa == "💬 AI Asistan (Canlı Sohbet)":
         st.session_state["ai_asistan_gecmisi"] = []
         st.rerun()
 
-    # Sohbet Geçmişini Ekrana Bas
     for mesaj in st.session_state["ai_asistan_gecmisi"]:
         with st.chat_message("assistant" if mesaj["role"] == "Asistan" else "user"):
             st.markdown(mesaj["content"])
@@ -328,11 +327,11 @@ elif secilen_sayfa == "💬 AI Asistan (Canlı Sohbet)":
         st.rerun()
 
 # ==========================================
-# SAYFA 7: FİRMA & SATIŞ AĞI (GOOGLE HARİTALAR & B2B AJAN SOHBETİ)
+# SAYFA 7: GOOGLE HARİTALAR SATIŞ AĞI
 # ==========================================
-elif secilen_sayfa == "📍 Firma & Satış Ağı (Harita & İletişim)":
+elif secilen_sayfa == "📍 Google Haritalar Satış Ağı":
     st.subheader("📍 Google Haritalar Üzerinden Satış Yapılabilecek Firmalar")
-    st.markdown("Mağazanızdaki ürünleri toptan veya perakende olarak satabileceğiniz yerel market, şarküteri, restoran ve tedarikçi firmaları haritada görüntüleyin.")
+    st.markdown("Mağazanızdaki ürünleri toptan veya perakende olarak satabileceğiniz yerel market, şarküteri, restoran ve tedarikçi firmaları haritada görüntüleyin ve aşağıdan iletişim bilgilerini listeleyin.")
 
     h1, h2, h3 = st.columns([2, 2, 1])
     with h1:
@@ -351,12 +350,72 @@ elif secilen_sayfa == "📍 Firma & Satış Ağı (Harita & İletişim)":
     harita_dis_link = f"https://www.google.com/maps/search/?api=1&query={encoded_sorgu}"
 
     st.markdown(f"**🔍 Harita Sorgusu:** `{harita_sorgusu}` — [↗️ Google Haritalar'da Tam Ekran Aç]({harita_dis_link})")
-    st.components.v1.iframe(harita_embed_url, height=400, scrolling=True)
+    st.components.v1.iframe(harita_embed_url, height=450, scrolling=True)
 
     st.divider()
+    st.subheader(f"📋 {sehir_ilce} — {firma_tipi} İletişim Bilgileri Listesi")
+    st.markdown("Haritada görüntülenen bölgedeki işletmelerin telefon, adres ve kaynak bilgilerini otomatik çıkarıp aşağıda sıralayabilirsiniz.")
 
-    st.subheader("🤝 İş Birliği & Toptan Satış İletişim Formu (Bize Ulaşın)")
-    st.markdown("Ürünlerimizi tedarik etmek veya mağazamızla satış ortaklığı kurmak isteyen firmalar iletişim bilgilerini aşağıdan bırakabilir.")
+    if st.button("🔍 Bölgedeki İşletmelerin İletişim Bilgilerini Listele", type="primary"):
+        with st.spinner(f"{sehir_ilce} bölgesindeki {firma_tipi} işletmelerinin iletişim bilgileri taranıyor..."):
+            bulunan_firmalar = bolgesel_firmalari_getir(sehir_ilce, firma_tipi, hedef_kategori)
+            st.session_state["harita_firma_listesi"] = bulunan_firmalar
+            st.session_state["harita_son_sorgu"] = f"{sehir_ilce} ({firma_tipi})"
+
+    if "harita_firma_listesi" in st.session_state:
+        liste = st.session_state["harita_firma_listesi"]
+        if not liste:
+            st.warning("Bu kriterlere uygun işletme iletişim bilgisi bulunamadı. İlçe veya işletme türünü değiştirerek tekrar deneyebilirsiniz.")
+        else:
+            st.success(f"✅ **{st.session_state.get('harita_son_sorgu', '')}** için **{len(liste)}** işletme bulundu:")
+            firma_listesi_df = pd.DataFrame(liste)
+            st.dataframe(firma_listesi_df, use_container_width=True, hide_index=True)
+
+            col_dl, col_add = st.columns([1, 2])
+            with col_dl:
+                csv_export = firma_listesi_df.to_csv(index=False).encode("utf-8-sig")
+                st.download_button(
+                    label="📥 İletişim Listesini CSV İndir",
+                    data=csv_export,
+                    file_name=f"{sehir_ilce.replace(' ', '_')}_isletme_iletisim.csv",
+                    mime="text/csv"
+                )
+            with col_add:
+                secilen_aktarim = st.selectbox(
+                    "B2B Görüşme Listesine Aktarılacak İşletme:",
+                    firma_listesi_df["İşletme / Firma Adı"].tolist(),
+                    key="harita_aktarim_secim"
+                )
+                if st.button("➕ Seçili İşletmeyi B2B İletişim Listesine Kaydet"):
+                    secili_satir = firma_listesi_df[firma_listesi_df["İşletme / Firma Adı"] == secilen_aktarim].iloc[0]
+                    yeni_b2b = pd.DataFrame([{
+                        "Tarih": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"),
+                        "Firma Adı": secili_satir["İşletme / Firma Adı"],
+                        "Yetkili Kişi": "Satın Alma Yetkilisi",
+                        "Telefon": secili_satir["Telefon"],
+                        "E-posta": "-",
+                        "Şehir / İlçe": secili_satir["Adres / Konum"],
+                        "İlgilendiği Kategori": hedef_kategori if hedef_kategori != "Tümü" else "Genel",
+                        "Not / Talep": f"Google Haritalar ({firma_tipi}) taramasından eklendi."
+                    }])
+                    iletisim_kaydet(yeni_b2b)
+                    st.success(f"✅ **{secilen_aktarim}** B2B İletişim Listesine eklendi! '📞 İletişim Bilgileri' sayfasından ajanla konuşturabilirsiniz.")
+
+# ==========================================
+# SAYFA 8: İLETİŞİM BİLGİLERİ
+# ==========================================
+elif secilen_sayfa == "📞 İletişim Bilgileri":
+    st.subheader("📞 Kurumsal İletişim & B2B İş Birliği Formu")
+    st.markdown("Ürünlerimizi tedarik etmek veya mağazamızla toptan satış ortaklığı kurmak isteyen firmalar iletişim bilgilerini aşağıdan bırakabilir.")
+
+    with st.container(border=True):
+        c_info1, c_info2, c_info3 = st.columns(3)
+        c_info1.markdown("**📍 Merkez Konum**\nKeşan / Edirne, Türkiye")
+        c_info2.markdown("**📧 Kurumsal E-posta**\niletisim@stokpulse.com")
+        c_info3.markdown("**☎️ B2B Satış Hattı**\n+90 (284) 000 00 00")
+
+    st.write("")
+    st.markdown("### 🤝 Bize Ulaşın (Firma Başvuru Formu)")
 
     f_col1, f_col2 = st.columns(2)
     with f_col1:
@@ -445,7 +504,7 @@ elif secilen_sayfa == "📍 Firma & Satış Ağı (Harita & İletişim)":
             st.rerun()
 
 # ==========================================
-# SAYFA 8: SIKÇA SORULAN SORULAR (SSS)
+# SAYFA 9: SIKÇA SORULAN SORULAR (SSS)
 # ==========================================
 elif secilen_sayfa == "❓ Sıkça Sorulan Sorular":
     st.subheader("❓ Sıkça Sorulan Sorular (SSS)")
@@ -514,10 +573,9 @@ elif secilen_sayfa == "❓ Sıkça Sorulan Sorular":
             "kategori": "B2B İş Birliği & Satış Ağı",
             "soru": "7. Toptan alım yapmak isteyen firmalar sisteme nasıl ulaşabilir?",
             "cevap": (
-                "Sol menüdeki **'📍 Firma & Satış Ağı (Harita & İletişim)'** sayfasından Google Haritalar üzerinden "
-                "bölgesel firmalar incelenebilir ve aynı sayfadaki **İş Birliği İletişim Formu** doldurularak talep bırakılabilir. "
-                "Kaydı alınan firmalar için **B2B Satış Temsilcisi Ajanı** mevcut stok ve maliyetlerimize göre zarar "
-                "ettirmeyecek özel toptan fiyat teklifi hazırlayıp canlı görüşme yapabilir."
+                "Sol menüdeki **'📍 Google Haritalar Satış Ağı'** sayfasından bölgesel firmalar haritada görüntülenip "
+                "iletişim bilgileri listelenebilir veya **'📞 İletişim Bilgileri'** sayfasındaki **Bize Ulaşın** formu "
+                "doldurularak talep bırakılabilir. Kaydı alınan firmalar için **B2B Satış Temsilcisi Ajanı** özel toptan fiyat teklifi hazırlar."
             )
         }
     ]
@@ -543,10 +601,10 @@ elif secilen_sayfa == "❓ Sıkça Sorulan Sorular":
         st.info("Aramanızla eşleşen soru bulunamadı.")
 
     st.divider()
-    st.info("💡 Listede yer almayan özel bir sorunuz veya B2B iş birliği talebiniz varsa **'📍 Firma & Satış Ağı'** sekmesindeki iletişim formundan bize doğrudan ulaşabilirsiniz.")
+    st.info("💡 Listede yer almayan özel bir sorunuz veya B2B iş birliği talebiniz varsa **'📞 İletişim Bilgileri'** sekmesindeki formdan bize doğrudan ulaşabilirsiniz.")
 
 # ==========================================
-# SAYFA 9: HAKKIMIZDA
+# SAYFA 10: HAKKIMIZDA
 # ==========================================
 elif secilen_sayfa == "ℹ️ Hakkımızda":
     st.subheader("ℹ️ Proje ve Geliştirici Ekip Hakkında")
@@ -576,12 +634,12 @@ elif secilen_sayfa == "ℹ️ Hakkımızda":
             "bolum": "Bilişim Sistemleri ve Teknolojileri"
         },
         {
-            "ad": "Ali İlker Özdemir",
+            "ad": "Ekip Üyesi 2 (Ad Soyad)",
             "rol": "Veri Analizi & Yöneylem Araştırması (OR)",
             "bolum": "Bilişim Sistemleri ve Teknolojileri"
         },
         {
-            "ad": "Doğukan Semiz & Ali İlker Özdemir",
+            "ad": "Ekip Üyesi 3 (Ad Soyad)",
             "rol": "CRAG Bilgi Tabanı & Literatür Entegrasyonu",
             "bolum": "Bilişim Sistemleri ve Teknolojileri"
         }
