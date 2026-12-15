@@ -6,6 +6,11 @@ import streamlit as st
 from dotenv import load_dotenv
 from agents.ekip import sistemi_calistir, firma_ile_ajan_konustur, ai_asistana_sor
 
+try:
+    from agents.ekip import bolgesel_firmalari_getir
+except ImportError:
+    bolgesel_firmalari_getir = None
+
 load_dotenv()
 
 st.set_page_config(page_title="StokPulse — Perakende Karar Destek Sistemi", layout="wide")
@@ -331,7 +336,7 @@ elif secilen_sayfa == "💬 AI Asistan (Canlı Sohbet)":
 # ==========================================
 elif secilen_sayfa == "📍 Google Haritalar Satış Ağı":
     st.subheader("📍 Google Haritalar Üzerinden Satış Yapılabilecek Firmalar")
-    st.markdown("Mağazanızdaki ürünleri toptan veya perakende olarak satabileceğiniz yerel market, şarküteri, restoran ve tedarikçi firmaları haritada görüntüleyin.")
+    st.markdown("Mağazanızdaki ürünleri toptan veya perakende olarak satabileceğiniz yerel market, şarküteri, restoran ve tedarikçi firmaları haritada görüntüleyin ve aşağıdan iletişim bilgilerini çekin.")
 
     h1, h2, h3 = st.columns([2, 2, 1])
     with h1:
@@ -350,7 +355,91 @@ elif secilen_sayfa == "📍 Google Haritalar Satış Ağı":
     harita_dis_link = f"https://www.google.com/maps/search/?api=1&query={encoded_sorgu}"
 
     st.markdown(f"**🔍 Harita Sorgusu:** `{harita_sorgusu}` — [↗️ Google Haritalar'da Tam Ekran Aç]({harita_dis_link})")
-    st.components.v1.iframe(harita_embed_url, height=500, scrolling=True)
+    st.components.v1.iframe(harita_embed_url, height=450, scrolling=True)
+
+    st.divider()
+    st.subheader("📇 Haritadaki İşletmelerin İletişim Bilgilerini Çek ve Sırala")
+    st.markdown("Harita üzerinde gördüğünüz belirli bir işletmenin adını yazarak veya bölgedeki tüm işletmeleri tarayarak **adres, e-posta, telefon ve web** bilgilerini aşağıda listeleyebilirsiniz.")
+
+    c_ozel1, c_ozel2 = st.columns([3, 1])
+    with c_ozel1:
+        secilen_isletme_adi = st.text_input(
+            "Haritadan Seçtiğiniz İşletme Adı (İsteğe Bağlı — Boş bırakırsanız bölgedeki tüm işletmeleri tarar):",
+            placeholder="Örn: Bizim Toptan Satış Mağazaları veya Taysu Gıda"
+        )
+    with c_ozel2:
+        st.write("")
+        st.write("")
+        cek_butonu = st.button("🔍 İletişim Bilgilerini Çek", type="primary", use_container_width=True)
+
+    if cek_butonu:
+        if bolgesel_firmalari_getir is None:
+            st.error("`agents/ekip.py` dosyası güncel değil. Lütfen `agents/ekip.py` dosyasını güncelleyip kaydedin.")
+        else:
+            hedef_etiket = secilen_isletme_adi.strip() if secilen_isletme_adi.strip() else f"{sehir_ilce} ({firma_tipi})"
+            with st.spinner(f"'{hedef_etiket}' için telefon, e-posta ve adres bilgileri çekiliyor..."):
+                bulunan_firmalar, hata_mesaji = bolgesel_firmalari_getir(
+                    sehir_ilce=sehir_ilce,
+                    firma_tipi=firma_tipi,
+                    kategori=hedef_kategori,
+                    ozel_firma_adi=secilen_isletme_adi
+                )
+                if "harita_firma_listesi" not in st.session_state:
+                    st.session_state["harita_firma_listesi"] = []
+
+                if bulunan_firmalar:
+                    mevcut_adlar = {x["İşletme / Firma Adı"].lower() for x in st.session_state["harita_firma_listesi"]}
+                    eklenen = 0
+                    for yeni_f in bulunan_firmalar:
+                        if yeni_f["İşletme / Firma Adı"].lower() not in mevcut_adlar:
+                            st.session_state["harita_firma_listesi"].append(yeni_f)
+                            mevcut_adlar.add(yeni_f["İşletme / Firma Adı"].lower())
+                            eklenen += 1
+                    st.success(f"✅ **{hedef_etiket}** aramasından **{eklenen}** işletme iletişim listesine eklendi!")
+                else:
+                    st.error(f"⚠️ İşletme bilgisi çekilemedi: {hata_mesaji}")
+
+    if st.session_state.get("harita_firma_listesi"):
+        liste = st.session_state["harita_firma_listesi"]
+        st.markdown(f"#### 📋 Çekilen İşletme İletişim Bilgileri ({len(liste)} İşletme)")
+        firma_listesi_df = pd.DataFrame(liste)
+        st.dataframe(firma_listesi_df, use_container_width=True, hide_index=True)
+
+        col_dl, col_add, col_clr = st.columns([1.2, 2.3, 0.8])
+        with col_dl:
+            csv_export = firma_listesi_df.to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                label="📥 Listeyi Excel/CSV İndir",
+                data=csv_export,
+                file_name=f"{sehir_ilce.replace(' ', '_')}_isletme_iletisim.csv",
+                mime="text/csv",
+                use_container_width=True
+            )
+        with col_add:
+            secilen_aktarim = st.selectbox(
+                "B2B Ajan Görüşmesine Aktar:",
+                firma_listesi_df["İşletme / Firma Adı"].tolist(),
+                key="harita_aktarim_secim",
+                label_visibility="collapsed"
+            )
+            if st.button("➕ Seçili İşletmeyi B2B İletişim Listesine Aktar", use_container_width=True):
+                secili_satir = firma_listesi_df[firma_listesi_df["İşletme / Firma Adı"] == secilen_aktarim].iloc[0]
+                yeni_b2b = pd.DataFrame([{
+                    "Tarih": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"),
+                    "Firma Adı": secili_satir["İşletme / Firma Adı"],
+                    "Yetkili Kişi": "Satın Alma Yetkilisi",
+                    "Telefon": secili_satir["Telefon"],
+                    "E-posta": secili_satir["E-posta"],
+                    "Şehir / İlçe": secili_satir["Açık Adres"],
+                    "İlgilendiği Kategori": hedef_kategori if hedef_kategori != "Tümü" else "Genel",
+                    "Not / Talep": f"Google Haritalar ({firma_tipi}) sayfasından aktarıldı."
+                }])
+                iletisim_kaydet(yeni_b2b)
+                st.success(f"✅ **{secilen_aktarim}** B2B İletişim Listesine kaydedildi! Sol menüden **'📞 İletişim Bilgileri'** sayfasına geçip ajanla konuşturabilirsiniz.")
+        with col_clr:
+            if st.button("🗑️ Listeyi Temizle", use_container_width=True):
+                st.session_state["harita_firma_listesi"] = []
+                st.rerun()
 
 # ==========================================
 # SAYFA 8: İLETİŞİM BİLGİLERİ
@@ -359,7 +448,6 @@ elif secilen_sayfa == "📞 İletişim Bilgileri":
     st.subheader("📞 Kurumsal İletişim & B2B İş Birliği Formu")
     st.markdown("Ürünlerimizi tedarik etmek veya mağazamızla toptan satış ortaklığı kurmak isteyen firmalar iletişim bilgilerini aşağıdan bırakabilir.")
 
-    # Mağaza İletişim Kartı
     with st.container(border=True):
         c_info1, c_info2, c_info3 = st.columns(3)
         c_info1.markdown("**📍 Merkez Konum**\nKeşan / Edirne, Türkiye")
@@ -525,10 +613,9 @@ elif secilen_sayfa == "❓ Sıkça Sorulan Sorular":
             "kategori": "B2B İş Birliği & Satış Ağı",
             "soru": "7. Toptan alım yapmak isteyen firmalar sisteme nasıl ulaşabilir?",
             "cevap": (
-                "Sol menüdeki **'📍 Google Haritalar Satış Ağı'** sayfasından bölgesel firmalar incelenebilir ve "
-                "**'📞 İletişim Bilgileri'** sayfasındaki **Bize Ulaşın** formu doldurularak talep bırakılabilir. "
-                "Kaydı alınan firmalar için **B2B Satış Temsilcisi Ajanı** mevcut stok ve maliyetlerimize göre zarar "
-                "ettirmeyecek özel toptan fiyat teklifi hazırlayıp canlı görüşme yapabilir."
+                "Sol menüdeki **'📍 Google Haritalar Satış Ağı'** sayfasından bölgesel firmalar haritada görüntülenip "
+                "iletişim bilgileri çekilebilir veya **'📞 İletişim Bilgileri'** sayfasındaki **Bize Ulaşın** formu "
+                "doldurularak talep bırakılabilir. Kaydı alınan firmalar için **B2B Satış Temsilcisi Ajanı** özel toptan fiyat teklifi hazırlar."
             )
         }
     ]
