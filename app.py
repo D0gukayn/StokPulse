@@ -378,12 +378,21 @@ elif secilen_sayfa == "📍 Google Haritalar Satış Ağı":
         else:
             hedef_etiket = secilen_isletme_adi.strip() if secilen_isletme_adi.strip() else f"{sehir_ilce} ({firma_tipi})"
             with st.spinner(f"'{hedef_etiket}' için telefon, e-posta ve adres bilgileri çekiliyor..."):
-                bulunan_firmalar, hata_mesaji = bolgesel_firmalari_getir(
-                    sehir_ilce=sehir_ilce,
-                    firma_tipi=firma_tipi,
-                    kategori=hedef_kategori,
-                    ozel_firma_adi=secilen_isletme_adi
-                )
+                try:
+                    sonuc = bolgesel_firmalari_getir(
+                        sehir_ilce=sehir_ilce,
+                        firma_tipi=firma_tipi,
+                        kategori=hedef_kategori,
+                        ozel_firma_adi=secilen_isletme_adi
+                    )
+                except TypeError:
+                    sonuc = bolgesel_firmalari_getir(sehir_ilce, firma_tipi, hedef_kategori)
+
+                if isinstance(sonuc, tuple):
+                    bulunan_firmalar, hata_mesaji = sonuc
+                else:
+                    bulunan_firmalar = sonuc if isinstance(sonuc, list) else []
+                    hata_mesaji = "Sonuç bulunamadı veya agents/ekip.py henüz GitHub'a gönderilmedi."
                 if "harita_firma_listesi" not in st.session_state:
                     st.session_state["harita_firma_listesi"] = []
 
