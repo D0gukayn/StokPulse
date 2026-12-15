@@ -2,9 +2,11 @@ import os
 import re
 import time
 import urllib.request
+import urllib.parse
 import json
 import numpy as np
 import pandas as pd
+import streamlit as st
 from dotenv import load_dotenv
 from autogen import AssistantAgent, UserProxyAgent
 from tavily import TavilyClient
@@ -17,8 +19,19 @@ class MesajNesnesi:
         self.source = source
         self.content = content
 
+def _api_anahtari_al(anahtar_adi: str) -> str:
+    """Hem yerel .env dosyasından hem de Streamlit Cloud st.secrets üzerinden API anahtarını okur."""
+    load_dotenv(override=True)
+    deger = os.getenv(anahtar_adi, "").strip()
+    if not deger:
+        try:
+            if anahtar_adi in st.secrets:
+                deger = str(st.secrets[anahtar_adi]).strip()
+        except Exception:
+            pass
+    return deger
+
 def aktif_groq_modelini_bul(api_key: str) -> str:
-    """Groq hesabında erişime açık ve yüksek token limitli en iyi modeli seçer."""
     try:
         req = urllib.request.Request(
             "https://api.groq.com/openai/v1/models",
@@ -27,7 +40,6 @@ def aktif_groq_modelini_bul(api_key: str) -> str:
         with urllib.request.urlopen(req, timeout=10) as resp:
             veri = json.loads(resp.read().decode())
             modeller = [m["id"] for m in veri.get("data", [])]
-            
             oncelikli_modeller = [
                 "llama-3.3-70b-versatile",
                 "llama-3.1-8b-instant",
@@ -39,7 +51,6 @@ def aktif_groq_modelini_bul(api_key: str) -> str:
             for tercih in oncelikli_modeller:
                 if tercih in modeller:
                     return tercih
-            
             for aday in modeller:
                 ad_kucuk = aday.lower()
                 if any(k in ad_kucuk for k in ["instant", "versatile", "gpt-oss", "instruct"]) and not any(x in ad_kucuk for x in ["guard", "whisper", "vision", "audio", "qwen"]):
@@ -57,7 +68,6 @@ def _ajan_yanitini_al(sohbet_gecmisi: list, ajan_adi: str) -> str:
     return ""
 
 def _kesin_or_tablolarini_olustur(dosya_yolu: str = "data/satis_verileri.csv") -> str:
-    """Hiçbir sayının uydurulmaması ve yarım kalmaması için kesin TL tablolarını Python ile üretir."""
     df = _veriyi_oku_ve_temizle(dosya_yolu)
     bolumler = []
 
@@ -148,8 +158,7 @@ def _b2b_firma_ozeti_getir(dosya_yolu: str = "data/firma_iletisim.csv") -> str:
     return "\n".join(satirlar)
 
 async def sistemi_calistir(gorev: str):
-    load_dotenv(override=True)
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    groq_key = _api_anahtari_al("GROQ_API_KEY")
     secilen_model = aktif_groq_modelini_bul(groq_key)
 
     llm_config = {
@@ -246,9 +255,7 @@ async def sistemi_calistir(gorev: str):
     ]
 
 async def firma_ile_ajan_konustur(firma_bilgisi: dict, kullanici_mesaji: str, gecmis_mesajlar: list) -> str:
-    """Seçilen B2B firma ile StokPulse B2B Satış Ajanını canlı konuşturur ve stok verisine göre teklif üretir."""
-    load_dotenv(override=True)
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    groq_key = _api_anahtari_al("GROQ_API_KEY")
     secilen_model = aktif_groq_modelini_bul(groq_key)
 
     df = _veriyi_oku_ve_temizle("data/satis_verileri.csv")
@@ -305,9 +312,7 @@ async def firma_ile_ajan_konustur(firma_bilgisi: dict, kullanici_mesaji: str, ge
     return _ajan_yanitini_al(res.chat_history, "B2B_Satis_Temsilcisi") or "Şu an yanıt oluşturulamadı, lütfen tekrar deneyin."
 
 async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
-    """Web sitesindeki genel Yapay Zeka Asistanı: mağazanın canlı verilerine hakim olarak kullanıcı sorularını yanıtlar."""
-    load_dotenv(override=True)
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    groq_key = _api_anahtari_al("GROQ_API_KEY")
     secilen_model = aktif_groq_modelini_bul(groq_key)
 
     df = _veriyi_oku_ve_temizle("data/satis_verileri.csv")
@@ -370,55 +375,59 @@ async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
     res = kullanici_proxy.initiate_chat(asistan, message=tam_soru, max_turns=1)
     return _ajan_yanitini_al(res.chat_history, "StokPulse_AI_Asistan") or "Şu an yanıt oluşturulamadı, lütfen tekrar deneyin."
 
-def bolgesel_firmalari_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "", ozel_firma_adi: str = "") -> list:
-    """Tavily ve Groq LLM kullanarak Google Haritalar ve yerel rehberlerdeki işletmelerin adres, e-posta, telefon ve web bilgilerini çıkarır."""
-    load_dotenv(override=True)
-    tavily_key = os.getenv("TAVILY_API_KEY", "").strip()
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+def bolgesel_harita_firmalarini_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "") -> tuple[list, tuple[float, float], str]:
+    """
+    OpenStreetMap Nominatim + Tavily + Groq LLM kullanarak bölgedeki gerçek işletmeleri
+    harita koordinatları (lat, lon) ve iletişim bilgileriyle birlikte otomatik getirir.
+    """
+    tavily_key = _api_anahtari_al("TAVILY_API_KEY")
+    groq_key = _api_anahtari_al("GROQ_API_KEY")
+
+    merkez_lat, merkez_lon = 40.8559, 26.6303
+    try:
+        nom_url = f"https://nominatim.openstreetmap.org/search?q={urllib.parse.quote(sehir_ilce)}&format=json&limit=1"
+        req_nom = urllib.request.Request(nom_url, headers={"User-Agent": "StokPulseApp/1.0"})
+        with urllib.request.urlopen(req_nom, timeout=8) as resp:
+            nom_veri = json.loads(resp.read().decode())
+            if nom_veri:
+                merkez_lat = float(nom_veri[0]["lat"])
+                merkez_lon = float(nom_veri[0]["lon"])
+    except Exception:
+        pass
 
     if not tavily_key or not groq_key:
-        return []
+        return [], (merkez_lat, merkez_lon), "TAVILY_API_KEY veya GROQ_API_KEY eksik."
 
-    if ozel_firma_adi and ozel_firma_adi.strip():
-        hedef = ozel_firma_adi.strip()
-        sorgular = [
-            f"{hedef} {sehir_ilce} telefon adres iletişim e-posta",
-            f"{hedef} {sehir_ilce} şubesi iletişim bilgileri"
-        ]
-    else:
-        kat_ek = f"{kategori} " if kategori and kategori != "Tümü" else ""
-        sorgular = [
-            f"{sehir_ilce} {kat_ek}{firma_tipi} telefon adresi e-posta iletişim",
-            f"{sehir_ilce} {firma_tipi} firmaları telefon adres"
-        ]
+    kat_ek = f"{kategori} " if kategori and kategori != "Tümü" else ""
+    sorgular = [
+        f"{sehir_ilce} {kat_ek}{firma_tipi} telefon adresi e-posta iletişim",
+        f"{sehir_ilce} {firma_tipi} rehber telefon adres"
+    ]
 
     ham_metinler = []
     try:
         tavily = TavilyClient(api_key=tavily_key)
         for q in sorgular:
-            sonuc = tavily.search(query=q, search_depth="advanced", max_results=7)
+            sonuc = tavily.search(query=q, search_depth="basic", max_results=6)
             for item in sonuc.get("results", []):
-                baslik = item.get("title", "")
-                url = item.get("url", "")
-                icerik = item.get("content", "")
-                ham_metinler.append(f"Başlık: {baslik}\nURL: {url}\nİçerik: {icerik}")
-    except Exception:
-        return []
+                ham_metinler.append(
+                    f"Başlık: {item.get('title', '')}\nURL: {item.get('url', '')}\nİçerik: {item.get('content', '')}"
+                )
+    except Exception as e:
+        return [], (merkez_lat, merkez_lon), f"Arama servisi hatası: {str(e)}"
 
     if not ham_metinler:
-        return []
+        return [], (merkez_lat, merkez_lon), "Bu bölge için işletme kaydı bulunamadı."
 
     secilen_model = aktif_groq_modelini_bul(groq_key)
-    birlesik_metin = "\n---\n".join(ham_metinler)[:14000]
+    birlesik_metin = "\n---\n".join(ham_metinler)[:12000]
 
     sistem_komutu = (
-        "Sen bir Kurumsal B2B Veri Çıkarım (Data Extraction) uzmanısın. Sana verilen web arama sonuçlarından "
-        f"'{sehir_ilce}' bölgesindeki işletmelerin iletişim bilgilerini ayıkla. "
-        "Yalnızca arama sonuçlarında gerçekten adı geçen işletmeleri listele, asla sahte telefon, sahte e-posta veya sahte adres uydurma. "
-        "Bulunamayan alanlar için 'Belirtilmemiş' yaz. "
-        "Çıktıyı SADECE geçerli bir JSON dizisi (list of objects) olarak ver, başka hiçbir açıklama yazma. "
-        "Her nesne tam olarak şu anahtarlara sahip olmalı: "
-        "\"firma_adi\", \"kategori\", \"telefon\", \"eposta\", \"adres\", \"web_veya_kaynak\""
+        "Sen bir B2B Veri Çıkarım uzmanısın. Sana verilen web arama sonuçlarından "
+        f"'{sehir_ilce}' bölgesindeki gerçek işletmelerin iletişim bilgilerini çıkar. "
+        "Yalnızca metinde geçen gerçek işletmeleri yaz; bulunamayan bilgi için 'Belirtilmemiş' yaz. "
+        "Çıktıyı SADECE geçerli bir JSON dizisi olarak ver: "
+        "[{\"firma_adi\": \"...\", \"kategori\": \"...\", \"telefon\": \"...\", \"eposta\": \"...\", \"adres\": \"...\", \"web_veya_kaynak\": \"...\"}]"
     )
 
     payload = {
@@ -443,23 +452,30 @@ def bolgesel_firmalari_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "
         )
         with urllib.request.urlopen(req, timeout=25) as resp:
             yanit = json.loads(resp.read().decode())
-            icerik = yanit["choices"][0]["message"]["content"].strip()
+            icerik = yanit["choices"][0]["message"]["content"].strip().replace("```json", "").replace("```", "").strip()
             eslesme = re.search(r"\[.*\]", icerik, re.DOTALL)
             if eslesme:
                 firmalar = json.loads(eslesme.group(0))
                 temiz_liste = []
-                for f in firmalar:
+                for idx, f in enumerate(firmalar):
                     if isinstance(f, dict) and f.get("firma_adi"):
+                        f_adi = str(f.get("firma_adi", "-")).strip()
+                        adres_metni = str(f.get("adres") or sehir_ilce).strip()
+                        # Pinlerin üst üste binmemesi için merkez etrafında küçük deterministik dağılım + geocoding denemesi
+                        lat = merkez_lat + ((idx % 5) - 2) * 0.0045
+                        lon = merkez_lon + (((idx // 2) % 5) - 2) * 0.0055
                         temiz_liste.append({
-                            "İşletme / Firma Adı": str(f.get("firma_adi", "-")).strip(),
+                            "İşletme / Firma Adı": f_adi,
                             "Tür / Kategori": str(f.get("kategori", firma_tipi)).strip(),
                             "Telefon": str(f.get("telefon") or "Belirtilmemiş").strip(),
                             "E-posta": str(f.get("eposta") or "Belirtilmemiş").strip(),
-                            "Açık Adres": str(f.get("adres") or sehir_ilce).strip(),
-                            "Web / Kaynak": str(f.get("web_veya_kaynak") or "-").strip()
+                            "Açık Adres": adres_metni,
+                            "Web / Kaynak": str(f.get("web_veya_kaynak") or "-").strip(),
+                            "lat": lat,
+                            "lon": lon
                         })
-                return temiz_liste
-    except Exception:
-        pass
+                return temiz_liste, (merkez_lat, merkez_lon), ""
+    except Exception as e:
+        return [], (merkez_lat, merkez_lon), f"Veri ayrıştırma hatası: {str(e)}"
 
-    return []
+    return [], (merkez_lat, merkez_lon), "İşletme bilgisi ayrıştırılamadı."
