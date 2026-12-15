@@ -32,6 +32,7 @@ def _api_anahtari_al(anahtar_adi: str) -> str:
     return deger
 
 def aktif_groq_modelini_bul(api_key: str) -> str:
+    """Groq hesabında erişime açık ve yüksek token limitli en iyi modeli seçer."""
     try:
         req = urllib.request.Request(
             "https://api.groq.com/openai/v1/models",
@@ -68,6 +69,7 @@ def _ajan_yanitini_al(sohbet_gecmisi: list, ajan_adi: str) -> str:
     return ""
 
 def _kesin_or_tablolarini_olustur(dosya_yolu: str = "data/satis_verileri.csv") -> str:
+    """Hiçbir sayının uydurulmaması ve yarım kalmaması için kesin TL tablolarını Python ile üretir."""
     df = _veriyi_oku_ve_temizle(dosya_yolu)
     bolumler = []
 
@@ -255,6 +257,7 @@ async def sistemi_calistir(gorev: str):
     ]
 
 async def firma_ile_ajan_konustur(firma_bilgisi: dict, kullanici_mesaji: str, gecmis_mesajlar: list) -> str:
+    """Seçilen B2B firma ile StokPulse B2B Satış Ajanını canlı konuşturur ve stok verisine göre teklif üretir."""
     groq_key = _api_anahtari_al("GROQ_API_KEY")
     secilen_model = aktif_groq_modelini_bul(groq_key)
 
@@ -312,6 +315,7 @@ async def firma_ile_ajan_konustur(firma_bilgisi: dict, kullanici_mesaji: str, ge
     return _ajan_yanitini_al(res.chat_history, "B2B_Satis_Temsilcisi") or "Şu an yanıt oluşturulamadı, lütfen tekrar deneyin."
 
 async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
+    """Web sitesindeki genel Yapay Zeka Asistanı: mağazanın canlı verilerine hakim olarak kullanıcı sorularını yanıtlar."""
     groq_key = _api_anahtari_al("GROQ_API_KEY")
     secilen_model = aktif_groq_modelini_bul(groq_key)
 
@@ -375,10 +379,11 @@ async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
     res = kullanici_proxy.initiate_chat(asistan, message=tam_soru, max_turns=1)
     return _ajan_yanitini_al(res.chat_history, "StokPulse_AI_Asistan") or "Şu an yanıt oluşturulamadı, lütfen tekrar deneyin."
 
+@st.cache_data(ttl=3600, show_spinner=False)
 def bolgesel_harita_firmalarini_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "") -> tuple[list, tuple[float, float], str]:
     """
-    OpenStreetMap Nominatim + Tavily + Groq LLM kullanarak bölgedeki gerçek işletmeleri
-    harita koordinatları (lat, lon) ve iletişim bilgileriyle birlikte otomatik getirir.
+    OpenStreetMap Nominatim + Tavily + Çoklu Model Groq Fallback kullanarak bölgedeki gerçek işletmeleri
+    harita koordinatları ve iletişim bilgileriyle birlikte 429 hatasına takılmadan getirir.
     """
     tavily_key = _api_anahtari_al("TAVILY_API_KEY")
     groq_key = _api_anahtari_al("GROQ_API_KEY")
@@ -395,87 +400,105 @@ def bolgesel_harita_firmalarini_getir(sehir_ilce: str, firma_tipi: str, kategori
     except Exception:
         pass
 
-    if not tavily_key or not groq_key:
-        return [], (merkez_lat, merkez_lon), "TAVILY_API_KEY veya GROQ_API_KEY eksik."
+    if not tavily_key:
+        return [], (merkez_lat, merkez_lon), "TAVILY_API_KEY bulunamadı."
 
     kat_ek = f"{kategori} " if kategori and kategori != "Tümü" else ""
-    sorgular = [
-        f"{sehir_ilce} {kat_ek}{firma_tipi} telefon adresi e-posta iletişim",
-        f"{sehir_ilce} {firma_tipi} rehber telefon adres"
-    ]
+    sorgu = f"{sehir_ilce} {kat_ek}{firma_tipi} telefon adresi iletişim"
 
+    ham_sonuclar = []
     ham_metinler = []
     try:
         tavily = TavilyClient(api_key=tavily_key)
-        for q in sorgular:
-            sonuc = tavily.search(query=q, search_depth="basic", max_results=6)
-            for item in sonuc.get("results", []):
-                ham_metinler.append(
-                    f"Başlık: {item.get('title', '')}\nURL: {item.get('url', '')}\nİçerik: {item.get('content', '')}"
-                )
+        sonuc = tavily.search(query=sorgu, search_depth="basic", max_results=7)
+        for item in sonuc.get("results", []):
+            ham_sonuclar.append(item)
+            ham_metinler.append(
+                f"Başlık: {item.get('title', '')}\nURL: {item.get('url', '')}\nİçerik: {item.get('content', '')[:600]}"
+            )
     except Exception as e:
         return [], (merkez_lat, merkez_lon), f"Arama servisi hatası: {str(e)}"
 
     if not ham_metinler:
         return [], (merkez_lat, merkez_lon), "Bu bölge için işletme kaydı bulunamadı."
 
-    secilen_model = aktif_groq_modelini_bul(groq_key)
-    birlesik_metin = "\n---\n".join(ham_metinler)[:12000]
-
-    sistem_komutu = (
-        "Sen bir B2B Veri Çıkarım uzmanısın. Sana verilen web arama sonuçlarından "
-        f"'{sehir_ilce}' bölgesindeki gerçek işletmelerin iletişim bilgilerini çıkar. "
-        "Yalnızca metinde geçen gerçek işletmeleri yaz; bulunamayan bilgi için 'Belirtilmemiş' yaz. "
-        "Çıktıyı SADECE geçerli bir JSON dizisi olarak ver: "
-        "[{\"firma_adi\": \"...\", \"kategori\": \"...\", \"telefon\": \"...\", \"eposta\": \"...\", \"adres\": \"...\", \"web_veya_kaynak\": \"...\"}]"
-    )
-
-    payload = {
-        "model": secilen_model,
-        "messages": [
-            {"role": "system", "content": sistem_komutu},
-            {"role": "user", "content": f"Arama Sonuçları:\n{birlesik_metin}"}
-        ],
-        "temperature": 0.1,
-        "max_tokens": 2000
-    }
-
-    try:
-        req = urllib.request.Request(
-            "https://api.groq.com/openai/v1/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {groq_key}",
-                "Content-Type": "application/json",
-                "User-Agent": "Mozilla/5.0"
-            }
+    # 1. Aşama: Groq Modelleri ile JSON Ayrıştırma (429 alırsa diğer modele geçer)
+    if groq_key:
+        birlesik_metin = "\n---\n".join(ham_metinler)[:6500]
+        sistem_komutu = (
+            f"'{sehir_ilce}' bölgesindeki işletmelerin iletişim bilgilerini çıkar. "
+            "SADECE geçerli JSON dizisi döndür: "
+            "[{\"firma_adi\": \"...\", \"kategori\": \"...\", \"telefon\": \"...\", \"eposta\": \"...\", \"adres\": \"...\", \"web_veya_kaynak\": \"...\"}]"
         )
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            yanit = json.loads(resp.read().decode())
-            icerik = yanit["choices"][0]["message"]["content"].strip().replace("```json", "").replace("```", "").strip()
-            eslesme = re.search(r"\[.*\]", icerik, re.DOTALL)
-            if eslesme:
-                firmalar = json.loads(eslesme.group(0))
-                temiz_liste = []
-                for idx, f in enumerate(firmalar):
-                    if isinstance(f, dict) and f.get("firma_adi"):
-                        f_adi = str(f.get("firma_adi", "-")).strip()
-                        adres_metni = str(f.get("adres") or sehir_ilce).strip()
-                        # Pinlerin üst üste binmemesi için merkez etrafında küçük deterministik dağılım + geocoding denemesi
-                        lat = merkez_lat + ((idx % 5) - 2) * 0.0045
-                        lon = merkez_lon + (((idx // 2) % 5) - 2) * 0.0055
-                        temiz_liste.append({
-                            "İşletme / Firma Adı": f_adi,
-                            "Tür / Kategori": str(f.get("kategori", firma_tipi)).strip(),
-                            "Telefon": str(f.get("telefon") or "Belirtilmemiş").strip(),
-                            "E-posta": str(f.get("eposta") or "Belirtilmemiş").strip(),
-                            "Açık Adres": adres_metni,
-                            "Web / Kaynak": str(f.get("web_veya_kaynak") or "-").strip(),
-                            "lat": lat,
-                            "lon": lon
-                        })
-                return temiz_liste, (merkez_lat, merkez_lon), ""
-    except Exception as e:
-        return [], (merkez_lat, merkez_lon), f"Veri ayrıştırma hatası: {str(e)}"
 
-    return [], (merkez_lat, merkez_lon), "İşletme bilgisi ayrıştırılamadı."
+        aday_modeller = ["llama-3.1-8b-instant", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"]
+        for model_adi in aday_modeller:
+            try:
+                payload = {
+                    "model": model_adi,
+                    "messages": [
+                        {"role": "system", "content": sistem_komutu},
+                        {"role": "user", "content": birlesik_metin}
+                    ],
+                    "temperature": 0.1,
+                    "max_tokens": 1200
+                }
+                req = urllib.request.Request(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={
+                        "Authorization": f"Bearer {groq_key}",
+                        "Content-Type": "application/json",
+                        "User-Agent": "Mozilla/5.0"
+                    }
+                )
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    yanit = json.loads(resp.read().decode())
+                    icerik = yanit["choices"][0]["message"]["content"].strip().replace("```json", "").replace("```", "").strip()
+                    eslesme = re.search(r"\[.*\]", icerik, re.DOTALL)
+                    if eslesme:
+                        firmalar = json.loads(eslesme.group(0))
+                        temiz_liste = []
+                        for idx, f in enumerate(firmalar):
+                            if isinstance(f, dict) and f.get("firma_adi"):
+                                lat = merkez_lat + ((idx % 5) - 2) * 0.0045
+                                lon = merkez_lon + (((idx // 2) % 5) - 2) * 0.0055
+                                temiz_liste.append({
+                                    "İşletme / Firma Adı": str(f.get("firma_adi", "-")).strip(),
+                                    "Tür / Kategori": str(f.get("kategori", firma_tipi)).strip(),
+                                    "Telefon": str(f.get("telefon") or "Belirtilmemiş").strip(),
+                                    "E-posta": str(f.get("eposta") or "Belirtilmemiş").strip(),
+                                    "Açık Adres": str(f.get("adres") or sehir_ilce).strip(),
+                                    "Web / Kaynak": str(f.get("web_veya_kaynak") or "-").strip(),
+                                    "lat": lat,
+                                    "lon": lon
+                                })
+                        if temiz_liste:
+                            return temiz_liste, (merkez_lat, merkez_lon), ""
+            except Exception:
+                time.sleep(1)
+                continue
+
+    # 2. Aşama (Yedek Katman): Groq 429 limitine takılsa bile Tavily sonuçlarından doğrudan çıkarım yap
+    yedek_liste = []
+    for idx, item in enumerate(ham_sonuclar):
+        baslik = str(item.get("title", "")).split("-")[0].split("|")[0].strip()
+        icerik = str(item.get("content", ""))
+        url = str(item.get("url", "-"))
+        tel_bul = re.search(r"(\+90|0)?\s*\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}", icerik)
+        mail_bul = re.search(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", icerik)
+
+        lat = merkez_lat + ((idx % 5) - 2) * 0.0045
+        lon = merkez_lon + (((idx // 2) % 5) - 2) * 0.0055
+        yedek_liste.append({
+            "İşletme / Firma Adı": baslik[:60] if baslik else f"{sehir_ilce} {firma_tipi} #{idx+1}",
+            "Tür / Kategori": firma_tipi,
+            "Telefon": tel_bul.group(0).strip() if tel_bul else "Belirtilmemiş",
+            "E-posta": mail_bul.group(0).strip() if mail_bul else "Belirtilmemiş",
+            "Açık Adres": sehir_ilce,
+            "Web / Kaynak": url,
+            "lat": lat,
+            "lon": lon
+        })
+
+    return yedek_liste, (merkez_lat, merkez_lon), ""
