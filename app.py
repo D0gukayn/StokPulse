@@ -182,6 +182,53 @@ elif secilen_sayfa == "📊 Ürün Bazlı Net Kâr Durumu":
             "satilan_adet": "Satılan Adet"
         })
         st.dataframe(kar_tablosu, use_container_width=True, hide_index=True)
+        st.divider()
+        st.markdown("#### 📊 ABC / Pareto (80/20) Kârlılık Analizi")
+        st.caption(
+            "Yalnızca pozitif net kâr getiren ürünler kâr katkısına göre büyükten küçüğe sıralanır. "
+            "**A Grubu:** Kârın ilk %80'ini oluşturan kritik ürünler | "
+            "**B Grubu:** Sonraki %15'lik dilim (%80–%95) | "
+            "**C Grubu:** Kalan %5'lik dilim."
+        )
+
+        pareto_df = filtreli_df[filtreli_df["Net Kâr (TL)"] > 0].sort_values(
+            by="Net Kâr (TL)", ascending=False
+        ).copy()
+
+        if pareto_df.empty:
+            st.info("Seçilen filtrede ABC/Pareto analizi için pozitif kârlı ürün bulunmuyor.")
+        else:
+            toplam_pozitif_kar = pareto_df["Net Kâr (TL)"].sum()
+            pareto_df["Kâr Payı (%)"] = (pareto_df["Net Kâr (TL)"] / toplam_pozitif_kar * 100).round(2)
+            pareto_df["Kümülatif Pay (%)"] = pareto_df["Kâr Payı (%)"].cumsum().round(2)
+
+            def _abc_sinifi(kum_pay: float) -> str:
+                if kum_pay <= 80.0:
+                    return "A (Kritik)"
+                elif kum_pay <= 95.0:
+                    return "B (Orta)"
+                return "C (Düşük)"
+
+            pareto_df["ABC Sınıfı"] = pareto_df["Kümülatif Pay (%)"].apply(_abc_sinifi)
+
+            a_sayisi = int((pareto_df["ABC Sınıfı"] == "A (Kritik)").sum())
+            b_sayisi = int((pareto_df["ABC Sınıfı"] == "B (Orta)").sum())
+            c_sayisi = int((pareto_df["ABC Sınıfı"] == "C (Düşük)").sum())
+
+            pc1, pc2, pc3 = st.columns(3)
+            pc1.metric("A Grubu (İlk %80 Kâr)", f"{a_sayisi} Ürün")
+            pc2.metric("B Grubu (%80–%95 Kâr)", f"{b_sayisi} Ürün")
+            pc3.metric("C Grubu (Son %5 Kâr)", f"{c_sayisi} Ürün")
+
+            st.line_chart(pareto_df.set_index("urun_adi")["Kümülatif Pay (%)"], height=300)
+
+            abc_tablosu = pareto_df[[
+                "urun_adi", "kategori", "Net Kâr (TL)", "Kâr Payı (%)", "Kümülatif Pay (%)", "ABC Sınıfı"
+            ]].rename(columns={
+                "urun_adi": "Ürün Adı",
+                "kategori": "Kategori"
+            })
+            st.dataframe(abc_tablosu, use_container_width=True, hide_index=True)
 
 # ==========================================
 # SAYFA 3: MAĞAZA SATIŞ VE STOK TABLOSU
