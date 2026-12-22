@@ -84,12 +84,10 @@ def _b2b_fiyat_kontrolu(yanit: str, df: pd.DataFrame) -> str:
             urun_adi = str(r["urun_adi"]).strip()
             if urun_adi.lower() in satir_kucuk:
                 alis = float(r["alis_maliyeti"])
-                # Satırdaki tüm TL fiyatlarını yakala (ör. 25,50 TL veya 25.50 TL)
                 bulunan_fiyatlar = re.findall(r"(\d+[.,]?\d*)\s*TL", satir, re.IGNORECASE)
                 for f_str in bulunan_fiyatlar:
                     try:
                         f_val = float(f_str.replace(",", "."))
-                        # Eğer metin alış maliyetinin kendisinden bahsetmiyorsa ve maliyetin altındaysa uyar
                         if abs(f_val - alis) > 0.01 and f_val < alis:
                             ihlaller.append(
                                 f"- **{urun_adi}** için önerilen **{f_val:.2f} TL**, alış maliyetinin ({alis:.2f} TL) altındadır."
@@ -112,7 +110,6 @@ def _iletisim_metinde_geciyor_mu(deger: str, ham_metin: str) -> bool:
     """Web aramasından LLM'in çıkardığı telefon/e-postanın kaynak metinde gerçekten geçip geçmediğini doğrular."""
     if not deger or deger.strip().lower() in ["belirtilmemiş", "belirtilmemis", "-", "yok"]:
         return False
-    # Rakam ve harfleri normalize ederek karşılaştır (boşluk/tire farklarını tolere et)
     norm_deger = re.sub(r"[\s\-\(\)\.]", "", deger).lower()
     norm_metin = re.sub(r"[\s\-\(\)\.]", "", ham_metin).lower()
     return norm_deger in norm_metin
@@ -208,7 +205,7 @@ def _b2b_firma_ozeti_getir(dosya_yolu: str = "data/firma_iletisim.csv") -> str:
         )
     return "\n".join(satirlar)
 
-async def sistemi_calistir(gorev: str):
+async def sistemi_calistir(gorev: str, dosya_yolu: str = "data/satis_verileri.csv"):
     groq_key = _api_anahtari_al("GROQ_API_KEY")
     secilen_model = aktif_groq_modelini_bul(groq_key)
 
@@ -224,8 +221,8 @@ async def sistemi_calistir(gorev: str):
         "max_tokens": 2500,
     }
 
-    kesin_tablolar = _kesin_or_tablolarini_olustur("data/satis_verileri.csv")
-    genel_or_raporu = zarar_eden_urunleri_bul("data/satis_verileri.csv")
+    kesin_tablolar = _kesin_or_tablolarini_olustur(dosya_yolu)
+    genel_or_raporu = zarar_eden_urunleri_bul(dosya_yolu)
     crag_bilgisi = strateji_bilgisi_getir("perakende market karlilik capraz satis ve stok optimizasyonu")
     b2b_firmalar_raporu = _b2b_firma_ozeti_getir("data/firma_iletisim.csv")
 
@@ -256,7 +253,6 @@ async def sistemi_calistir(gorev: str):
 
     time.sleep(2)
 
-    # Sabit ürün adları kaldırıldı; ajan doğrudan Python'dan gelen dinamik veriyi kullanacak
     satis_stratejisti = AssistantAgent(
         name="Satis_Stratejisti",
         llm_config=llm_config,
@@ -307,14 +303,19 @@ async def sistemi_calistir(gorev: str):
         MesajNesnesi(source="Orkestrator", content=orkestrator_raporu or "Rapor oluşturulamadı."),
     ]
 
-async def firma_ile_ajan_konustur(firma_bilgisi: dict, kullanici_mesaji: str, gecmis_mesajlar: list) -> str:
+async def firma_ile_ajan_konustur(
+    firma_bilgisi: dict,
+    kullanici_mesaji: str,
+    gecmis_mesajlar: list,
+    dosya_yolu: str = "data/satis_verileri.csv"
+) -> str:
     """Seçilen B2B firma ile StokPulse B2B Satış Ajanını canlı konuşturur ve stok verisine göre teklif üretir."""
     groq_key = _api_anahtari_al("GROQ_API_KEY")
     secilen_model = aktif_groq_modelini_bul(groq_key)
 
-    df = _veriyi_oku_ve_temizle("data/satis_verileri.csv")
+    df = _veriyi_oku_ve_temizle(dosya_yolu)
     ilgili_kat = str(firma_bilgisi.get("İlgilendiği Kategori", ""))
-    
+
     urun_listesi = []
     for _, r in df.iterrows():
         if not ilgili_kat or ilgili_kat == "Genel" or any(k.strip().lower() in str(r["kategori"]).lower() for k in ilgili_kat.split(",")):
@@ -364,17 +365,20 @@ async def firma_ile_ajan_konustur(firma_bilgisi: dict, kullanici_mesaji: str, ge
 
     res = musteri_proxy.initiate_chat(b2b_ajan, message=tam_mesaj, max_turns=1)
     ham_yanit = _ajan_yanitini_al(res.chat_history, "B2B_Satis_Temsilcisi") or "Şu an yanıt oluşturulamadı, lütfen tekrar deneyin."
-    
-    # Python tarafında alış maliyeti altı fiyat kontrolü uygula
+
     return _b2b_fiyat_kontrolu(ham_yanit, df)
 
-async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
+async def ai_asistana_sor(
+    soru: str,
+    sohbet_gecmisi: list,
+    dosya_yolu: str = "data/satis_verileri.csv"
+) -> str:
     """Web sitesindeki genel Yapay Zeka Asistanı: mağazanın canlı verilerine hakim olarak kullanıcı sorularını yanıtlar."""
     groq_key = _api_anahtari_al("GROQ_API_KEY")
     secilen_model = aktif_groq_modelini_bul(groq_key)
 
-    df = _veriyi_oku_ve_temizle("data/satis_verileri.csv")
-    genel_ozet = zarar_eden_urunleri_bul("data/satis_verileri.csv")
+    df = _veriyi_oku_ve_temizle(dosya_yolu)
+    genel_ozet = zarar_eden_urunleri_bul(dosya_yolu)
     b2b_ozet = _b2b_firma_ozeti_getir("data/firma_iletisim.csv")
 
     toplam_net_kar = df["toplam_net_kar"].sum()
@@ -385,7 +389,10 @@ async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
     for _, r in df.iterrows():
         urun_kelimeleri = [k.lower() for k in str(r["urun_adi"]).split() if len(k) > 2]
         if any(k in soru.lower() for k in urun_kelimeleri):
-            ozel_urun_detaylari.append(eoq_ve_stok_analizi(r["urun_adi"], "data/satis_verileri.csv") + f" | Alış: {r['alis_maliyeti']:.2f} TL, Satış: {r['satis_fiyati']:.2f} TL, Net Kâr: {r['toplam_net_kar']:.2f} TL")
+            ozel_urun_detaylari.append(
+                eoq_ve_stok_analizi(r["urun_adi"], dosya_yolu)
+                + f" | Alış: {r['alis_maliyeti']:.2f} TL, Satış: {r['satis_fiyati']:.2f} TL, Net Kâr: {r['toplam_net_kar']:.2f} TL"
+            )
 
     urun_baglami = "\n".join(ozel_urun_detaylari[:10]) if ozel_urun_detaylari else "Soruda özel bir ürün adı geçmedi."
 
@@ -517,7 +524,6 @@ def bolgesel_firmalari_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "
                             if isinstance(f, dict) and f.get("firma_adi"):
                                 tel_ham = str(f.get("telefon") or "Belirtilmemiş").strip()
                                 mail_ham = str(f.get("eposta") or "Belirtilmemiş").strip()
-                                # LLM halüsinasyon kontrolü: kaynak metinde gerçekten geçmiyorsa "Belirtilmemiş" yaz
                                 tel_dogru = tel_ham if _iletisim_metinde_geciyor_mu(tel_ham, birlesik_metin) else "Belirtilmemiş"
                                 mail_dogru = mail_ham if _iletisim_metinde_geciyor_mu(mail_ham, birlesik_metin) else "Belirtilmemiş"
                                 temiz_liste.append({

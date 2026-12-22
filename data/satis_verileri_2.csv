@@ -1,0 +1,31 @@
+urun_id,urun_adi,kategori,alis_maliyeti,satis_fiyati,satilan_adet,mevcut_stok,yillik_talep_tahmini
+201,Filtre Kahve 250g,İçecek,110.00,145.00,95,40,1140
+202,Türk Kahvesi 100g,İçecek,38.00,34.00,120,10,1440
+203,Bitki Çayı (Papatya),İçecek,24.00,36.00,60,28,720
+204,Doğal Maden Suyu 6'lı,İçecek,32.00,45.00,180,14,2160
+205,Portakal Suyu 1L,İçecek,28.00,25.00,85,12,1020
+206,Bitter Çikolata 80g,Atıştırmalık,22.00,34.00,140,50,1680
+207,Fındık Ezmesi 300g,Kahvaltılık,85.00,115.00,75,32,900
+208,Yulaf Ezmesi 500g,Kahvaltılık,30.00,42.00,65,24,780
+209,Tam Buğday Kraker,Atıştırmalık,12.00,18.00,150,45,1800
+210,Badem 200g,Kuruyemiş,70.00,98.00,55,15,660
+211,Ceviz İçi 200g,Kuruyemiş,65.00,92.00,48,11,576
+212,Kuru Kayısı 250g,Kuruyemiş,45.00,64.00,12,35,144
+213,Kuru İncir 250g,Kuruyemiş,52.00,74.00,8,40,96
+214,Zeytinyağı 1L,Temel Gıda,195.00,245.00,42,18,504
+215,Baldo Pirinç 1kg,Temel Gıda,58.00,52.00,110,9,1320
+216,Kırmızı Mercimek 1kg,Temel Gıda,34.00,46.00,88,30,1056
+217,Nohut 1kg,Temel Gıda,40.00,54.00,72,26,864
+218,Makarna (Spagetti),Temel Gıda,16.00,22.00,200,60,2400
+219,Domates Salçası 830g,Temel Gıda,42.00,58.00,64,22,768
+220,Sıvı El Sabunu 500ml,Temizlik,35.00,52.00,70,25,840
+221,Yüzey Temizleyici 1L,Temizlik,48.00,42.00,55,13,660
+222,Cam Sili 750ml,Temizlik,28.00,41.00,14,48,168
+223,Kağıt Havlu 6'lı,Temizlik,62.00,85.00,90,15,1080
+224,Çöp Poşeti (Büyük),Temizlik,18.00,28.00,110,38,1320
+225,Bulaşık Süngeri 5'li,Temizlik,20.00,32.00,85,42,1020
+226,Islak Mendil 90'lı,Kişisel Bakım,22.00,34.00,95,30,1140
+227,El Kremi 75ml,Kişisel Bakım,45.00,68.00,10,36,120
+228,Dudak Nemlendirici,Kişisel Bakım,32.00,49.00,7,28,84
+229,Alüminyum Folyo 10m,Ev Gereçleri,34.00,50.00,45,20,540
+230,Streç Film 30m,Ev Gereçleri,29.00,44.00,16,32,192

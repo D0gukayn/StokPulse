@@ -10,14 +10,27 @@ load_dotenv()
 
 st.set_page_config(page_title="StokPulse — Perakende Karar Destek Sistemi", layout="wide")
 
-CSV_YOLU = "data/satis_verileri.csv"
+VERI_SETLERI = {
+    "Ana Mağaza (78 Ürün)": "data/satis_verileri.csv",
+    "Test Mağaza 2 (30 Ürün)": "data/satis_verileri_2.csv"
+}
 ILETISIM_CSV_YOLU = "data/firma_iletisim.csv"
 
-def veriyi_oku() -> pd.DataFrame:
-    df = pd.read_csv(CSV_YOLU)
+st.sidebar.title("📂 Veri Seti Seçimi")
+secilen_veri_adi = st.sidebar.selectbox(
+    "Aktif Mağaza Verisi:",
+    list(VERI_SETLERI.keys())
+)
+CSV_YOLU = VERI_SETLERI[secilen_veri_adi]
+st.sidebar.caption(f"Aktif dosya: `{CSV_YOLU}`")
+st.sidebar.divider()
+
+
+def veriyi_oku(dosya_yolu: str) -> pd.DataFrame:
+    df = pd.read_csv(dosya_yolu)
     for col in ["alis_maliyeti", "satis_fiyati", "satilan_adet", "mevcut_stok", "yillik_talep_tahmini"]:
         df[col] = pd.to_numeric(df[col].astype(str).str.replace(" ", "").str.strip(), errors="coerce").fillna(0)
-    
+
     df["urun_id"] = pd.to_numeric(df["urun_id"], errors="coerce").fillna(0).astype(int)
     df["satilan_adet"] = df["satilan_adet"].astype(int)
     df["mevcut_stok"] = df["mevcut_stok"].astype(int)
@@ -29,12 +42,14 @@ def veriyi_oku() -> pd.DataFrame:
     df["Net Kâr (TL)"] = (df["Toplam Ciro (TL)"] - df["Toplam Maliyet (TL)"]).round(2)
     return df
 
-def csv_kaydet(ham_df: pd.DataFrame):
+
+def csv_kaydet(ham_df: pd.DataFrame, dosya_yolu: str):
     kayit_sutunlari = [
         "urun_id", "urun_adi", "kategori", "alis_maliyeti",
         "satis_fiyati", "satilan_adet", "mevcut_stok", "yillik_talep_tahmini"
     ]
-    ham_df[kayit_sutunlari].to_csv(CSV_YOLU, index=False)
+    ham_df[kayit_sutunlari].to_csv(dosya_yolu, index=False)
+
 
 def iletisim_verilerini_oku() -> pd.DataFrame:
     sutunlar = ["Tarih", "Firma Adı", "Yetkili Kişi", "Telefon", "E-posta", "Şehir / İlçe", "İlgilendiği Kategori", "Not / Talep"]
@@ -42,12 +57,14 @@ def iletisim_verilerini_oku() -> pd.DataFrame:
         return pd.DataFrame(columns=sutunlar)
     return pd.read_csv(ILETISIM_CSV_YOLU)
 
+
 def iletisim_kaydet(yeni_kayit_df: pd.DataFrame):
     mevcut = iletisim_verilerini_oku()
     guncel = pd.concat([mevcut, yeni_kayit_df], ignore_index=True)
     guncel.to_csv(ILETISIM_CSV_YOLU, index=False)
 
-df = veriyi_oku()
+
+df = veriyi_oku(CSV_YOLU)
 
 # Sol Navigasyon Menüsü
 st.sidebar.title("🧭 Sayfa Menüsü")
@@ -79,7 +96,7 @@ st.divider()
 # SAYFA 1: MAĞAZA GENEL FİNANSAL ÖZET
 # ==========================================
 if secilen_sayfa == "💰 Mağaza Genel Finansal Özet":
-    st.subheader("💰 Mağaza Genel Finansal Özet")
+    st.subheader(f"💰 Mağaza Genel Finansal Özet — {secilen_veri_adi}")
 
     genel_toplam_maliyet = df["Toplam Maliyet (TL)"].sum()
     genel_toplam_ciro = df["Toplam Ciro (TL)"].sum()
@@ -92,7 +109,12 @@ if secilen_sayfa == "💰 Mağaza Genel Finansal Özet":
     m1.metric("Toplam Net Kâr", f"{genel_toplam_net_kar:,.2f} TL")
     m2.metric("Toplam Ciro (Satış)", f"{genel_toplam_ciro:,.2f} TL")
     m3.metric("Toplam Ürün Maliyeti", f"{genel_toplam_maliyet:,.2f} TL")
-    m4.metric("Zarar Eden Ürünler", f"{zarar_eden_sayisi} Ürün", delta=f"{toplam_zarar_tutari:,.2f} TL" if zarar_eden_sayisi > 0 else "0 TL", delta_color="inverse")
+    m4.metric(
+        "Zarar Eden Ürünler",
+        f"{zarar_eden_sayisi} Ürün",
+        delta=f"{toplam_zarar_tutari:,.2f} TL" if zarar_eden_sayisi > 0 else "0 TL",
+        delta_color="inverse"
+    )
 
     st.write("")
     ozet_tablo_df = pd.DataFrame({
@@ -121,7 +143,7 @@ if secilen_sayfa == "💰 Mağaza Genel Finansal Özet":
 # SAYFA 2: ÜRÜN BAZLI NET KÂR DURUMU
 # ==========================================
 elif secilen_sayfa == "📊 Ürün Bazlı Net Kâr Durumu":
-    st.subheader("📊 Ürün Bazlı Net Kâr / Zarar Durumu")
+    st.subheader(f"📊 Ürün Bazlı Net Kâr / Zarar Durumu — {secilen_veri_adi}")
 
     f1, f2 = st.columns([2, 1])
     with f1:
@@ -142,9 +164,12 @@ elif secilen_sayfa == "📊 Ürün Bazlı Net Kâr Durumu":
         st.info("Seçilen filtreye uygun ürün bulunamadı.")
     else:
         st.bar_chart(sirali_df.set_index("urun_adi")["Net Kâr (TL)"], height=450)
-        
+
         st.markdown("#### 📋 Ürün Bazlı Kâr / Zarar Dökümü")
-        kar_tablosu = sirali_df[["urun_id", "urun_adi", "kategori", "alis_maliyeti", "satis_fiyati", "Birim Kâr/Zarar (TL)", "satilan_adet", "Net Kâr (TL)"]].copy()
+        kar_tablosu = sirali_df[[
+            "urun_id", "urun_adi", "kategori", "alis_maliyeti",
+            "satis_fiyati", "Birim Kâr/Zarar (TL)", "satilan_adet", "Net Kâr (TL)"
+        ]].copy()
         kar_tablosu["Durum"] = kar_tablosu["Net Kâr (TL)"].apply(
             lambda x: "🔴 Zarar" if x < 0 else ("🟡 Başabaş / Satış Yok" if x == 0 else "🟢 Kârlı")
         )
@@ -162,7 +187,7 @@ elif secilen_sayfa == "📊 Ürün Bazlı Net Kâr Durumu":
 # SAYFA 3: MAĞAZA SATIŞ VE STOK TABLOSU
 # ==========================================
 elif secilen_sayfa == "📋 Mağaza Satış ve Stok Tablosu":
-    st.subheader("📋 Mağaza Satış ve Stok Tablosu")
+    st.subheader(f"📋 Mağaza Satış ve Stok Tablosu — {secilen_veri_adi}")
 
     arama = st.text_input("Ürün Adı veya Kategori Ara:", placeholder="Örn: Süt, Temizlik, Peynir...")
     tablo_df = df.copy()
@@ -172,7 +197,10 @@ elif secilen_sayfa == "📋 Mağaza Satış ve Stok Tablosu":
             tablo_df["kategori"].str.contains(arama, case=False, na=False)
         ]
 
-    gosterilecek_df = tablo_df[["urun_id", "urun_adi", "kategori", "alis_maliyeti", "satis_fiyati", "satilan_adet", "mevcut_stok", "Net Kâr (TL)"]].rename(
+    gosterilecek_df = tablo_df[[
+        "urun_id", "urun_adi", "kategori", "alis_maliyeti",
+        "satis_fiyati", "satilan_adet", "mevcut_stok", "Net Kâr (TL)"
+    ]].rename(
         columns={
             "urun_id": "Kod",
             "urun_adi": "Ürün Adı",
@@ -189,7 +217,7 @@ elif secilen_sayfa == "📋 Mağaza Satış ve Stok Tablosu":
 # SAYFA 4: ÜRÜN EKLE & YÖNET
 # ==========================================
 elif secilen_sayfa == "➕ Ürün Ekle & Yönet":
-    st.subheader("➕ Yeni Ürün Ekle")
+    st.subheader(f"➕ Yeni Ürün Ekle — {secilen_veri_adi}")
 
     mevcut_kategoriler = sorted(df["kategori"].dropna().unique().tolist())
 
@@ -233,7 +261,7 @@ elif secilen_sayfa == "➕ Ürün Ekle & Yönet":
                 "yillik_talep_tahmini": int(yillik_talep)
             }])
             guncel_df = pd.concat([df, yeni_satir], ignore_index=True)
-            csv_kaydet(guncel_df)
+            csv_kaydet(guncel_df, CSV_YOLU)
             st.success(f"✅ '{urun_adi.strip()}' (Kod: {yeni_id}) kaydedildi!")
             st.rerun()
 
@@ -261,7 +289,7 @@ elif secilen_sayfa == "➕ Ürün Ekle & Yönet":
     )
 
     if st.button("✅ Tablodaki Değişiklikleri Kaydet"):
-        csv_kaydet(duzenlenen_df)
+        csv_kaydet(duzenlenen_df, CSV_YOLU)
         st.success("Tüm değişiklikler kaydedildi!")
         st.rerun()
 
@@ -269,14 +297,14 @@ elif secilen_sayfa == "➕ Ürün Ekle & Yönet":
 # SAYFA 5: OTONOM AJAN ANALİZİ
 # ==========================================
 elif secilen_sayfa == "🤖 Otonom Ajan Analizi ve Satış Politikası":
-    st.subheader("🤖 Otonom Ajan Analizi ve Satış Politikası Üretimi")
+    st.subheader(f"🤖 Otonom Ajan Analizi ve Satış Politikası — {secilen_veri_adi}")
     varsayilan_gorev = "Mağazadaki ürünleri, stok durumlarını ve başvuran B2B firmaları analiz et; EOQ hesaplamalarını yap ve kârlılığı artıracak satış politikaları oluştur."
     kullanici_gorevi = st.text_input("Ajan Ekibine Görev Verin:", value=varsayilan_gorev)
 
     if st.button("Ajan Ekibini Çalıştır", type="primary"):
         with st.spinner("AutoGen ajanları verileri ve B2B firma başvurularını analiz ediyor..."):
             try:
-                mesajlar = asyncio.run(sistemi_calistir(kullanici_gorevi))
+                mesajlar = asyncio.run(sistemi_calistir(kullanici_gorevi, CSV_YOLU))
                 for msg in mesajlar:
                     if msg.source == "user":
                         continue
@@ -289,7 +317,7 @@ elif secilen_sayfa == "🤖 Otonom Ajan Analizi ve Satış Politikası":
 # SAYFA 6: AI ASİSTAN (CANLI SOHBET)
 # ==========================================
 elif secilen_sayfa == "💬 AI Asistan (Canlı Sohbet)":
-    st.subheader("💬 StokPulse Yapay Zeka Asistanı")
+    st.subheader(f"💬 StokPulse Yapay Zeka Asistanı — {secilen_veri_adi}")
     st.markdown("Mağazanın güncel stok, kâr/zarar, EOQ sipariş miktarları veya sistem mimarisi hakkında asistanımıza doğrudan soru sorabilirsiniz.")
 
     if "ai_asistan_gecmisi" not in st.session_state:
@@ -325,7 +353,7 @@ elif secilen_sayfa == "💬 AI Asistan (Canlı Sohbet)":
         st.session_state["ai_asistan_gecmisi"].append({"role": "Kullanıcı", "content": aktif_soru})
         with st.spinner("StokPulse AI Asistan veritabanını inceleyip yanıtlıyor..."):
             try:
-                yanit = asyncio.run(ai_asistana_sor(aktif_soru, st.session_state["ai_asistan_gecmisi"]))
+                yanit = asyncio.run(ai_asistana_sor(aktif_soru, st.session_state["ai_asistan_gecmisi"], CSV_YOLU))
             except Exception as e:
                 yanit = f"Yanıt oluşturulurken bir hata oluştu: {e}"
             st.session_state["ai_asistan_gecmisi"].append({"role": "Asistan", "content": yanit})
@@ -537,7 +565,7 @@ elif secilen_sayfa == "📞 İletişim Bilgileri":
                     f"{secilen_firma_satiri.get('İlgilendiği Kategori')} kategorisinde ürün tedarik etmek istiyoruz. "
                     f"Talebimiz: {secilen_firma_satiri.get('Not / Talep')}. Bize nasıl bir toptan teklif sunabilirsiniz?"
                 )
-                ajan_cevabi = asyncio.run(firma_ile_ajan_konustur(secilen_firma_satiri, ilk_istek, []))
+                ajan_cevabi = asyncio.run(firma_ile_ajan_konustur(secilen_firma_satiri, ilk_istek, [], CSV_YOLU))
                 st.session_state[sohbet_anahtari].append({"role": "Firma Yetkilisi", "content": ilk_istek})
                 st.session_state[sohbet_anahtari].append({"role": "B2B Satış Ajanı", "content": ajan_cevabi})
 
@@ -551,7 +579,7 @@ elif secilen_sayfa == "📞 İletişim Bilgileri":
             st.session_state[sohbet_anahtari].append({"role": "Firma Yetkilisi", "content": yeni_soru})
             with st.spinner("B2B Satış Ajanı stok ve kâr marjını hesaplayarak yanıtlıyor..."):
                 ajan_yaniti = asyncio.run(
-                    firma_ile_ajan_konustur(secilen_firma_satiri, yeni_soru, st.session_state[sohbet_anahtari])
+                    firma_ile_ajan_konustur(secilen_firma_satiri, yeni_soru, st.session_state[sohbet_anahtari], CSV_YOLU)
                 )
                 st.session_state[sohbet_anahtari].append({"role": "B2B Satış Ajanı", "content": ajan_yaniti})
             st.rerun()
@@ -618,7 +646,7 @@ elif secilen_sayfa == "❓ Sıkça Sorulan Sorular":
             "soru": "6. Yeni eklediğim veya güncellediğim ürünler grafiklere ve ajanlara anında yansır mı?",
             "cevap": (
                 "Evet. **'➕ Ürün Ekle & Yönet'** sayfasından eklediğiniz her yeni ürün veya tabloda değiştirdiğiniz "
-                "her fiyat/stok bilgisi anında `satis_verileri.csv` veritabanına kaydedilir. Genel Finansal Özet, "
+                "her fiyat/stok bilgisi anında aktif veri seti CSV dosyasına kaydedilir. Genel Finansal Özet, "
                 "Ürün Bazlı Net Kâr grafikleri ve AutoGen ajanları bir sonraki çalıştırmada doğrudan bu güncel verileri kullanır."
             )
         },
@@ -661,7 +689,7 @@ elif secilen_sayfa == "❓ Sıkça Sorulan Sorular":
 # ==========================================
 elif secilen_sayfa == "ℹ️ Hakkımızda":
     st.subheader("ℹ️ Proje ve Geliştirici Ekip Hakkında")
-    
+
     st.info(
         "**StokPulse — Agentic AI & CRAG Destekli Perakende Karar Destek Sistemi**, "
         "perakende işletmelerinin stok optimizasyonu, zarar eden ürün tespiti ve veriye dayalı "
@@ -683,18 +711,13 @@ elif secilen_sayfa == "ℹ️ Hakkımızda":
     ekip_uyeleri = [
         {
             "ad": "Doğukan Semiz",
-            "rol": "Sistem Mimarisi & Agentic AI Geliştirici",
-            "bolum": "Bilişim Sistemleri ve Teknolojileri"
+            "rol": "Sistem Mimarisi, AutoGen Ajan Akışı, Streamlit Arayüzü & CRAG Entegrasyonu",
+            "bolum": "Bilişim Sistemleri ve Teknolojileri — Trakya Üniversitesi"
         },
         {
             "ad": "Ali İlker Özdemir",
-            "rol": "Veri Analizi & Yöneylem Araştırması (OR)",
-            "bolum": "Bilişim Sistemleri ve Teknolojileri"
-        },
-        {
-            "ad": "Ali İlker Özdemir & Doğukan Semiz",
-            "rol": "CRAG Bilgi Tabanı & Literatür Entegrasyonu",
-            "bolum": "Bilişim Sistemleri ve Teknolojileri"
+            "rol": "Literatür Taraması, Veri Seti Hazırlığı, EOQ Doğrulaması & Dokümantasyon",
+            "bolum": "Bilişim Sistemleri ve Teknolojileri — Trakya Üniversitesi"
         }
     ]
 
