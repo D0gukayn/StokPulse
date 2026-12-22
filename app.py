@@ -687,12 +687,12 @@ elif secilen_sayfa == "ℹ️ Hakkımızda":
             "bolum": "Bilişim Sistemleri ve Teknolojileri"
         },
         {
-            "ad": "Ekip Üyesi 2 (Ad Soyad)",
+            "ad": "Ali İlker Özdemir",
             "rol": "Veri Analizi & Yöneylem Araştırması (OR)",
             "bolum": "Bilişim Sistemleri ve Teknolojileri"
         },
         {
-            "ad": "Ekip Üyesi 3 (Ad Soyad)",
+            "ad": "Ali İlker Özdemir & Doğukan Semiz",
             "rol": "CRAG Bilgi Tabanı & Literatür Entegrasyonu",
             "bolum": "Bilişim Sistemleri ve Teknolojileri"
         }
