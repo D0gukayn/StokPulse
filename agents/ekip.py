@@ -14,6 +14,8 @@ from tavily import TavilyClient
 from tools.or_analiz import zarar_eden_urunleri_bul, eoq_ve_stok_analizi, _veriyi_oku_ve_temizle
 from tools.crag_retriever import strateji_bilgisi_getir
 
+KRITIK_STOK_ESIGI = 15  # or_analiz.py ile senkronize edildi
+
 class MesajNesnesi:
     def __init__(self, source, content):
         self.source = source
@@ -68,6 +70,53 @@ def _ajan_yanitini_al(sohbet_gecmisi: list, ajan_adi: str) -> str:
                 return str(icerik).strip()
     return ""
 
+def _b2b_fiyat_kontrolu(yanit: str, df: pd.DataFrame) -> str:
+    """
+    Ajanın B2B yanıtında geçen TL fiyat tekliflerini Python tarafında denetler.
+    Alış maliyetinin altında fiyat tespit edilirse yanıtı güvenli uyarı ile engeller.
+    """
+    satirlar = yanit.splitlines()
+    ihlaller = []
+
+    for satir in satirlar:
+        satir_kucuk = satir.lower()
+        for _, r in df.iterrows():
+            urun_adi = str(r["urun_adi"]).strip()
+            if urun_adi.lower() in satir_kucuk:
+                alis = float(r["alis_maliyeti"])
+                # Satırdaki tüm TL fiyatlarını yakala (ör. 25,50 TL veya 25.50 TL)
+                bulunan_fiyatlar = re.findall(r"(\d+[.,]?\d*)\s*TL", satir, re.IGNORECASE)
+                for f_str in bulunan_fiyatlar:
+                    try:
+                        f_val = float(f_str.replace(",", "."))
+                        # Eğer metin alış maliyetinin kendisinden bahsetmiyorsa ve maliyetin altındaysa uyar
+                        if abs(f_val - alis) > 0.01 and f_val < alis:
+                            ihlaller.append(
+                                f"- **{urun_adi}** için önerilen **{f_val:.2f} TL**, alış maliyetinin ({alis:.2f} TL) altındadır."
+                            )
+                    except ValueError:
+                        continue
+
+    if ihlaller:
+        benzersiz = list(dict.fromkeys(ihlaller))
+        uyari = (
+            "\n\n---\n> ⚠️ **Güvenlik Kontrolü (Python Doğrulaması):** "
+            "Ajan yanıtında alış maliyetinin altında fiyat teklifi tespit edildi ve güvenlik kuralı gereği engellendi:\n"
+            + "\n".join(benzersiz)
+            + "\n> Lütfen teklifi yönetici onayıyla revize ediniz."
+        )
+        return yanit + uyari
+    return yanit
+
+def _iletisim_metinde_geciyor_mu(deger: str, ham_metin: str) -> bool:
+    """Web aramasından LLM'in çıkardığı telefon/e-postanın kaynak metinde gerçekten geçip geçmediğini doğrular."""
+    if not deger or deger.strip().lower() in ["belirtilmemiş", "belirtilmemis", "-", "yok"]:
+        return False
+    # Rakam ve harfleri normalize ederek karşılaştır (boşluk/tire farklarını tolere et)
+    norm_deger = re.sub(r"[\s\-\(\)\.]", "", deger).lower()
+    norm_metin = re.sub(r"[\s\-\(\)\.]", "", ham_metin).lower()
+    return norm_deger in norm_metin
+
 def _kesin_or_tablolarini_olustur(dosya_yolu: str = "data/satis_verileri.csv") -> str:
     """Hiçbir sayının uydurulmaması ve yarım kalmaması için kesin TL tablolarını Python ile üretir."""
     df = _veriyi_oku_ve_temizle(dosya_yolu)
@@ -106,10 +155,10 @@ def _kesin_or_tablolarini_olustur(dosya_yolu: str = "data/satis_verileri.csv") -
     kar_satirlar.append(f"\n> **İlk 5 Ürünün Toplam Net Kârı:** **{ilk5_toplam:,.2f} TL**")
     bolumler.append("\n".join(kar_satirlar))
 
-    kritik_df = df[df["mevcut_stok"] <= 12].sort_values(by="mevcut_stok", ascending=True)
-    bolumler.append("### 3️⃣ Kritik Stok Seviyesinde Azalan Ürünler ve EOQ Önerileri (Stok ≤ 12)")
+    kritik_df = df[df["mevcut_stok"] <= KRITIK_STOK_ESIGI].sort_values(by="mevcut_stok", ascending=True)
+    bolumler.append(f"### 3️⃣ Kritik Stok Seviyesinde Azalan Ürünler ve EOQ Önerileri (Stok ≤ {KRITIK_STOK_ESIGI})")
     if kritik_df.empty:
-        bolumler.append("Stok seviyesi 12 adedin altında kritik ürün bulunmamaktadır.")
+        bolumler.append(f"Stok seviyesi {KRITIK_STOK_ESIGI} adedin altında kritik ürün bulunmamaktadır.")
     else:
         stok_satirlar = [
             "| Ürün Adı | Mevcut Stok | Aylık Satış | Yıllık Talep | Optimal Sipariş (EOQ) |",
@@ -207,24 +256,26 @@ async def sistemi_calistir(gorev: str):
 
     time.sleep(2)
 
+    # Sabit ürün adları kaldırıldı; ajan doğrudan Python'dan gelen dinamik veriyi kullanacak
     satis_stratejisti = AssistantAgent(
         name="Satis_Stratejisti",
         llm_config=llm_config,
         system_message=(
             "Sen kıdemli bir Perakende Satış Stratejisti ve B2B Kurumsal Satış Temsilcisisin. "
-            "Zarar eden ürünler (Süt, Ekmek, Bulaşık Deterjanı, Kaşar Peyniri, Çamaşır Deterjanı), "
-            "hiç satılmayan ölü stoklar (Diş Fırçası, Diş Macunu) ve varsa başvuran B2B firmalar için "
+            "Sana mesajda verilen güncel veri analizinde tespit edilen zarar eden ürünler, "
+            "hiç satılmayan veya az satan ölü stok ürünleri ve varsa başvuran B2B firmalar için "
             "somut fiyat revizyonu, çapraz satış (bundling) ve kampanya stratejileri yaz. "
+            "Veri analizinde yer almayan hiçbir ürün adını uydurma veya dışarıdan ekleme. "
             "Para birimi olarak yalnızca TL kullan ve tüm maddeleri eksiksiz tamamla."
         ),
     )
     res_2 = yonetici.initiate_chat(
         satis_stratejisti,
         message=(
-            f"VERİ ANALİZİ:\n{genel_or_raporu}\n\n"
+            f"GÜNCEL VERİ ANALİZİ:\n{genel_or_raporu}\n\n"
             f"CRAG BİLGİ BANKASI:\n{crag_bilgisi}\n\n"
             f"BİZE ULAŞAN B2B FİRMALAR:\n{b2b_firmalar_raporu}\n\n"
-            "Tüm kategoriler ve başvuran firmalar için eksiksiz Satış Politikası Raporunu yaz."
+            "Yukarıdaki canlı verilerde yer alan tüm zarar/ölü stok kalemleri ve başvuran firmalar için eksiksiz Satış Politikası Raporunu yaz."
         ),
         max_turns=1
     )
@@ -312,7 +363,10 @@ async def firma_ile_ajan_konustur(firma_bilgisi: dict, kullanici_mesaji: str, ge
     tam_mesaj = f"Önceki Konuşma:\n{sohbet_ozeti}\n\nFirma Yetkilisinin Yeni Mesajı: {kullanici_mesaji}" if sohbet_ozeti else kullanici_mesaji
 
     res = musteri_proxy.initiate_chat(b2b_ajan, message=tam_mesaj, max_turns=1)
-    return _ajan_yanitini_al(res.chat_history, "B2B_Satis_Temsilcisi") or "Şu an yanıt oluşturulamadı, lütfen tekrar deneyin."
+    ham_yanit = _ajan_yanitini_al(res.chat_history, "B2B_Satis_Temsilcisi") or "Şu an yanıt oluşturulamadı, lütfen tekrar deneyin."
+    
+    # Python tarafında alış maliyeti altı fiyat kontrolü uygula
+    return _b2b_fiyat_kontrolu(ham_yanit, df)
 
 async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
     """Web sitesindeki genel Yapay Zeka Asistanı: mağazanın canlı verilerine hakim olarak kullanıcı sorularını yanıtlar."""
@@ -383,7 +437,7 @@ async def ai_asistana_sor(soru: str, sohbet_gecmisi: list) -> str:
 def bolgesel_firmalari_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "", ozel_firma_adi: str = "") -> tuple[list, str]:
     """
     Google Haritalar'da görünen işletmenin veya bölgedeki firmaların telefon, e-posta,
-    açık adres ve web bilgilerini 429 hatasına takılmadan getirir.
+    açık adres ve web bilgilerini 429 hatasına takılmadan getirir ve kaynak metinde doğrular.
     """
     tavily_key = _api_anahtari_al("TAVILY_API_KEY")
     groq_key = _api_anahtari_al("GROQ_API_KEY")
@@ -420,9 +474,10 @@ def bolgesel_firmalari_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "
     if not ham_metinler:
         return [], "Bu arama için kayıt bulunamadı."
 
+    birlesik_metin = "\n---\n".join(ham_metinler)[:7000]
+
     # 1. Katman: Groq LLM (429 alırsa diğer modele geçer)
     if groq_key:
-        birlesik_metin = "\n---\n".join(ham_metinler)[:7000]
         hedef_tanim = f"özellikle '{ozel_firma_adi.strip()}' adlı işletmenin ve benzerlerinin" if ozel_firma_adi.strip() else f"'{sehir_ilce}' bölgesindeki gerçek '{firma_tipi}' işletmelerinin"
         sistem_komutu = (
             f"Sen bir B2B Veri Çıkarım uzmanısın. Sana verilen web arama sonuçlarından {hedef_tanim} "
@@ -460,11 +515,16 @@ def bolgesel_firmalari_getir(sehir_ilce: str, firma_tipi: str, kategori: str = "
                         temiz_liste = []
                         for f in firmalar:
                             if isinstance(f, dict) and f.get("firma_adi"):
+                                tel_ham = str(f.get("telefon") or "Belirtilmemiş").strip()
+                                mail_ham = str(f.get("eposta") or "Belirtilmemiş").strip()
+                                # LLM halüsinasyon kontrolü: kaynak metinde gerçekten geçmiyorsa "Belirtilmemiş" yaz
+                                tel_dogru = tel_ham if _iletisim_metinde_geciyor_mu(tel_ham, birlesik_metin) else "Belirtilmemiş"
+                                mail_dogru = mail_ham if _iletisim_metinde_geciyor_mu(mail_ham, birlesik_metin) else "Belirtilmemiş"
                                 temiz_liste.append({
                                     "İşletme / Firma Adı": str(f.get("firma_adi", "-")).strip(),
                                     "Tür / Kategori": str(f.get("kategori", firma_tipi)).strip(),
-                                    "Telefon": str(f.get("telefon") or "Belirtilmemiş").strip(),
-                                    "E-posta": str(f.get("eposta") or "Belirtilmemiş").strip(),
+                                    "Telefon": tel_dogru,
+                                    "E-posta": mail_dogru,
                                     "Açık Adres": str(f.get("adres") or sehir_ilce).strip(),
                                     "Web / Kaynak": str(f.get("web_veya_kaynak") or "-").strip()
                                 })
