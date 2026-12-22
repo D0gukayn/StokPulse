@@ -275,13 +275,15 @@ elif secilen_sayfa == "🤖 Otonom Ajan Analizi ve Satış Politikası":
 
     if st.button("Ajan Ekibini Çalıştır", type="primary"):
         with st.spinner("AutoGen ajanları verileri ve B2B firma başvurularını analiz ediyor..."):
-            mesajlar = asyncio.run(sistemi_calistir(kullanici_gorevi))
-            
-            for msg in mesajlar:
-                if msg.source == "user":
-                    continue
-                with st.expander(f"💬 {msg.source} Çıktısı", expanded=True):
-                    st.markdown(msg.content)
+            try:
+                mesajlar = asyncio.run(sistemi_calistir(kullanici_gorevi))
+                for msg in mesajlar:
+                    if msg.source == "user":
+                        continue
+                    with st.expander(f"💬 {msg.source} Çıktısı", expanded=True):
+                        st.markdown(msg.content)
+            except Exception as e:
+                st.error(f"Ajan çalıştırma sırasında bir hata oluştu: {e}")
 
 # ==========================================
 # SAYFA 6: AI ASİSTAN (CANLI SOHBET)
@@ -322,7 +324,10 @@ elif secilen_sayfa == "💬 AI Asistan (Canlı Sohbet)":
     if aktif_soru:
         st.session_state["ai_asistan_gecmisi"].append({"role": "Kullanıcı", "content": aktif_soru})
         with st.spinner("StokPulse AI Asistan veritabanını inceleyip yanıtlıyor..."):
-            yanit = asyncio.run(ai_asistana_sor(aktif_soru, st.session_state["ai_asistan_gecmisi"]))
+            try:
+                yanit = asyncio.run(ai_asistana_sor(aktif_soru, st.session_state["ai_asistan_gecmisi"]))
+            except Exception as e:
+                yanit = f"Yanıt oluşturulurken bir hata oluştu: {e}"
             st.session_state["ai_asistan_gecmisi"].append({"role": "Asistan", "content": yanit})
         st.rerun()
 
@@ -372,6 +377,7 @@ elif secilen_sayfa == "📍 Google Haritalar Satış Ağı":
     st.divider()
     st.subheader("📇 Haritadaki İşletmelerin İletişim Bilgilerini Çek ve Sırala")
     st.markdown("Haritada gördüğünüz belirli bir işletmenin adını yazarak veya bölgedeki tüm işletmeleri tarayarak **adres, e-posta, telefon ve web** bilgilerini aşağıda listeleyebilirsiniz.")
+    st.caption("ℹ️ **KVKK Bilgilendirmesi:** Web aramasından çekilen telefon/e-posta bilgileri kaynak metinde otomatik doğrulanır; doğrulanamayan alanlar 'Belirtilmemiş' olarak gösterilir. Bu verileri yalnızca kurumsal B2B iş birliği amacıyla kullanınız.")
 
     c_inp, c_btn = st.columns([3, 1])
     with c_inp:
@@ -466,9 +472,23 @@ elif secilen_sayfa == "📞 İletişim Bilgileri":
 
     talep_notu = st.text_area("Sipariş / İş Birliği Talebiniz", placeholder="Örn: Haftalık düzenli süt ürünleri ve temel gıda tedariki için fiyat teklifi almak istiyoruz.")
 
+    # KVKK Aydınlatma Metni ve Zorunlu Onay Kutusu
+    with st.expander("🔒 6698 Sayılı KVKK Aydınlatma Metni", expanded=False):
+        st.markdown(
+            "Bu form aracılığıyla paylaştığınız firma adı, yetkili adı-soyadı, telefon numarası, "
+            "e-posta adresi ve talep notu; **yalnızca B2B tekliflendirme ve iş birliği görüşmeleri** amacıyla "
+            "yerel `firma_iletisim.csv` dosyasında işlenmektedir.\n\n"
+            "- **Saklama Süresi:** Başvuru tarihinden itibaren en fazla **6 ay**.\n"
+            "- **Üçüncü Kişilerle Paylaşım:** Verileriniz hiçbir üçüncü taraf kurum veya kişiyle paylaşılmaz.\n"
+            "- **Haklarınız:** KVKK'nın 11. maddesi uyarınca verilerinizin silinmesini talep etme hakkına sahipsiniz."
+        )
+    kvkk_onay = st.checkbox("KVKK Aydınlatma Metni'ni okudum ve iletişim bilgilerimin B2B görüşme amacıyla kaydedilmesini onaylıyorum. *")
+
     if st.button("📩 İletişim Bilgilerini Gönder", type="primary"):
         if not firma_adi.strip() or not yetkili_kisi.strip() or not telefon.strip():
             st.error("Lütfen Firma Adı, Yetkili Kişi ve Telefon Numarası alanlarını eksiksiz doldurun.")
+        elif not kvkk_onay:
+            st.error("Lütfen formu göndermeden önce KVKK onay kutusunu işaretleyin.")
         else:
             yeni_iletisim = pd.DataFrame([{
                 "Tarih": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"),
@@ -481,7 +501,7 @@ elif secilen_sayfa == "📞 İletişim Bilgileri":
                 "Not / Talep": talep_notu.strip()
             }])
             iletisim_kaydet(yeni_iletisim)
-            st.success(f"✅ Teşekkürler **{firma_adi.strip()}**! İletişim bilgileriniz kaydedildi, B2B Satış Ajanımız ile aşağıdan hemen görüşebilirsiniz.")
+            st.success(f"✅ Teşekkürler **{firma_adi.strip()}**! İletişim bilgileriniz KVKK onayınızla kaydedildi, B2B Satış Ajanımız ile aşağıdan hemen görüşebilirsiniz.")
             st.rerun()
 
     kayitli_talepler = iletisim_verilerini_oku()
@@ -500,7 +520,7 @@ elif secilen_sayfa == "📞 İletişim Bilgileri":
 
         st.write("")
         st.markdown("### 💬 Seçili Firma ile B2B Satış Ajanını Konuştur")
-        st.caption("Ajan, firmanın talep ettiği kategorideki gerçek stok ve maliyet verilerimizi inceleyerek firmaya özel toptan teklif sunar ve pazarlık yapar.")
+        st.caption("Ajan, firmanın talep ettiği kategorideki gerçek stok ve maliyet verilerimizi inceleyerek firmaya özel toptan teklif sunar ve Python doğrulamasından geçirir.")
 
         firma_secenekleri = kayitli_talepler["Firma Adı"].tolist()
         secilen_firma_adi = st.selectbox("Görüşme Yapılacak Firmayı Seçin:", firma_secenekleri)
@@ -568,10 +588,10 @@ elif secilen_sayfa == "❓ Sıkça Sorulan Sorular":
             "kategori": "Sistem & Yapay Zeka Mimarisi",
             "soru": "3. CRAG (Corrective RAG) modülü sistemde tam olarak ne işe yarar?",
             "cevap": (
-                "CRAG modülü, Satış Stratejisti ajanının perakende kurallarını (örneğin *Loss Leader / Zarar Lideri*, "
-                "*Çapraz Satış / Bundling* veya *Psikolojik Fiyatlandırma*) yerel vektör veritabanından (ChromaDB) "
-                "sorgulamasını sağlar. Yerel bilgi tabanı yetersiz kalırsa Tavily API üzerinden gerçek zamanlı web "
-                "doğrulaması yaparak güncel piyasa stratejilerini sisteme dahil eder."
+                "CRAG modülü, Satış Stratejisti ajanının perakende kurallarını 30 parçalık kaynaklı yerel bilgi "
+                "tabanından (ChromaDB veya yedek anahtar kelime motoru) sorgulamasını sağlar. Yerel bilgi tabanı "
+                "yetersiz kalırsa Tavily API üzerinden gerçek zamanlı web doğrulaması yaparak kaynak URL'leriyle "
+                "birlikte güncel stratejileri sisteme dahil eder."
             )
         },
         {
@@ -607,7 +627,7 @@ elif secilen_sayfa == "❓ Sıkça Sorulan Sorular":
             "soru": "7. Toptan alım yapmak isteyen firmalar sisteme nasıl ulaşabilir?",
             "cevap": (
                 "Sol menüdeki **'📍 Google Haritalar Satış Ağı'** sayfasından bölgedeki firmaların iletişim bilgileri "
-                "taranabilir veya **'📞 İletişim Bilgileri'** sayfasındaki **Bize Ulaşın** formu doldurularak talep "
+                "taranabilir veya **'📞 İletişim Bilgileri'** sayfasındaki KVKK onaylı **Bize Ulaşın** formu doldurularak talep "
                 "bırakılabilir. Kaydı alınan firmalar için **B2B Satış Temsilcisi Ajanı** özel toptan fiyat teklifi hazırlar."
             )
         }
@@ -655,7 +675,7 @@ elif secilen_sayfa == "ℹ️ Hakkımızda":
     with t2:
         st.markdown("**📐 Yöneylem Araştırması (OR)**\n* Ekonomik Sipariş Miktarı (EOQ)\n* Kritik Stok ve Zarar Lideri Analizi")
     with t3:
-        st.markdown("**🧠 Düzeltici RAG (CRAG)**\n* ChromaDB Vektör Veritabanı\n* Tavily Gerçek Zamanlı Web Doğrulama")
+        st.markdown("**🧠 Düzeltici RAG (CRAG)**\n* ChromaDB Vektör Veritabanı (30 Kaynaklı Kural)\n* Tavily Gerçek Zamanlı Web Doğrulama")
 
     st.divider()
     st.markdown("### 👨‍💻 Projeyi Hazırlayanlar")
